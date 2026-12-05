@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Pakistan flag (~3:2). White hoist + green field.
+  Crescent opens toward the fly; star in the crescent mouth.
+  Emblem: upright fly-facing design, then rotated 180° and tilted -45°
+  so it matches the national flag orientation.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="32dp"
+    android:viewportWidth="48"
+    android:viewportHeight="32">
+
+    <path
+        android:fillColor="#01411C"
+        android:pathData="M0,0h48v32h-48z" />
+
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M0,0h12v32h-12z" />
+
+    <!-- Center of green field ~ (30, 16). Extra +180° on moon/star (was 135 → 315). -->
+    <group
+        android:pivotX="30"
+        android:pivotY="16"
+        android:rotation="315">
+
+        <!-- Outer disc -->
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M22,16 a8,8 0 1,1 16,0 a8,8 0 1,1 -16,0" />
+
+        <!-- Cutout shifted toward fly to form crescent -->
+        <path
+            android:fillColor="#01411C"
+            android:pathData="M25.2,16 a6.6,6.6 0 1,1 13.2,0 a6.6,6.6 0 1,1 -13.2,0" />
+
+        <!-- Star in crescent opening -->
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M36.2,10.4 L37.05,12.95 L39.75,12.95 L37.6,14.55 L38.45,17.1 L36.2,15.5 L33.95,17.1 L34.8,14.55 L32.65,12.95 L35.35,12.95 Z" />
+    </group>
+</vector>

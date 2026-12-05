@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- No statusBarColor / navigationBarColor — Play flags those as deprecated
+         edge-to-edge APIs. Transparent bars come from Activity.enableEdgeToEdge(). -->
+    <style name="Theme.FCZCaster" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:colorBackground">@color/fcz_background</item>
+    </style>
+</resources>

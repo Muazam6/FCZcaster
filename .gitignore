@@ -1,0 +1,39 @@
+*.iml
+.gradle
+/local.properties
+/.idea
+.DS_Store
+/build
+**/build
+captures
+.externalNativeBuild
+.cxx
+*.hprof
+*.log
+.tmp-agora/
+
+# Keep signed Play artifacts and debug APKs under dist/; ignore root-level fat debug builds
+/*.apk
+/*.ap_
+/*.zip
+
+# ---- Secrets: never commit (rotate anything that was committed before) ----
+keystore.properties
+keystore/
+*.jks
+*.keystore
+SIGNING_CREDENTIALS*.txt
+fczcaster-server/config.php
+fczcaster-server/data/*.sqlite*
+
+# ---- Build artefacts (attach releases to GitHub Releases instead) ----
+releases/
+dist/
+*.aab
+*.apk
+*.idsig
+guest-call-*.log
+
+# Local build logs
+build_log.txt
+release_build_log.txt

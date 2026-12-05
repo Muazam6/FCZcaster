@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">FCZCaster</string>
+    <string name="notification_channel_name">Broadcast</string>
+    <string name="notification_channel_description">Live broadcast controls</string>
+    <string name="notification_title">FCZCaster Live</string>
+    <string name="notification_offline">Offline</string>
+    <string name="notification_connecting">Connecting…</string>
+    <string name="notification_live">Live</string>
+    <string name="notification_guest_call">Guest call active — keep app running in background</string>
+    <string name="notification_live_guest">Live · Guest call</string>
+    <string name="action_connect">Connect</string>
+    <string name="action_disconnect">Disconnect</string>
+    <string name="action_mic_on">Mic On</string>
+    <string name="action_mic_off">Mic Off</string>
+    <string name="action_play">Play</string>
+    <string name="action_pause">Pause</string>
+    <string name="action_stop">Stop</string>
+    <string name="action_open_app">Open</string>
+</resources>
