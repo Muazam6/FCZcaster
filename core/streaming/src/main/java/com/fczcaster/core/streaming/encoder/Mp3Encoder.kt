@@ -57,6 +57,10 @@ class Mp3Encoder : AudioEncoder {
                 null
             }
             owner = if (androidLame != null) this else null
+            // Fail loudly: without this the app showed LIVE while sending nothing.
+            if (androidLame == null) {
+                throw IllegalStateException("MP3 encoder could not start — try AAC in Stream quality")
+            }
 
             // frame = sampleRate/50 Hz * channels; allow up to 2x for safety
             val maxFrame = sampleRate.hz / 50 * channels.count * 2

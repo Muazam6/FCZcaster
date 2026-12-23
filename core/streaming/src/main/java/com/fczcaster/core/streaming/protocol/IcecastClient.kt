@@ -70,7 +70,7 @@ class IcecastClient(
                     append("SOURCE $mount HTTP/1.0\r\n")
                 }
                 append("Authorization: Basic $auth\r\n")
-                append("User-Agent: FCZCaster/2.0.1\r\n")
+                append("User-Agent: FCZCaster/2.0.2\r\n")
                 append("Content-Type: ${encoder.mimeType}\r\n")
                 append("Ice-Public: 0\r\n")
                 append("Ice-Name: ${headerSafe(c.streamName)}\r\n")
@@ -92,12 +92,13 @@ class IcecastClient(
             val code = status.split(' ').getOrNull(1)?.toIntOrNull() ?: -1
             when {
                 code == 100 || code == 200 -> Unit
+                // Icecast answers "403 Mountpoint in use", so test this before the login check.
+                code == 409 || status.contains("in use", ignoreCase = true) ->
+                    throw IllegalStateException("Mount point already in use by another source. Server: $status")
                 code == 401 || code == 403 -> throw AuthRejected(
                     "Login rejected (check username / password / mount). Server: $status"
                 )
                 code == 404 -> throw IllegalStateException("Mount not found (check mount point). Server: $status")
-                code == 409 || status.contains("in use", ignoreCase = true) ->
-                    throw IllegalStateException("Mount point already in use by another source. Server: $status")
                 else -> throw IllegalStateException("Icecast rejected connection: $status")
             }
             StreamSocketHelper.finishHandshake(sock)

@@ -30,8 +30,10 @@ import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
@@ -55,17 +57,26 @@ class BroadcastForegroundService : Service() {
      */
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
-            if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) {
+            // Fires on every signal-strength change too. Only a NEW network may skip the reconnect
+            // wait, or a server that is down gets hammered with attempts.
+            if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) && network != currentNetwork) {
+                currentNetwork = network
                 streamingEngine.onNetworkAvailable()
             }
         }
 
         override fun onLost(network: Network) {
+            currentNetwork = null
             val cm = getSystemService(ConnectivityManager::class.java)
             if (cm?.activeNetwork == null) streamingEngine.onNetworkLost()
         }
     }
     private var networkCallbackRegistered = false
+    @Volatile private var currentNetwork: Network? = null
+
+    /** False once the service is shutting down, so a late update can't re-post the notification. */
+    private var inForeground = false
+    private var micOn = false
 
     private val serviceJob = SupervisorJob()
     private val serviceScope = CoroutineScope(serviceJob + Dispatchers.Main)
@@ -83,8 +94,15 @@ class BroadcastForegroundService : Service() {
             AppLogger.w("BroadcastService", "Network callback unavailable: ${e.message}")
         }
         serviceScope.launch {
-            broadcastRepository.streamStatus.collectLatest { status ->
-                updateNotification(status.connectionStatus)
+            // Only states the notification shows. streamStatus itself changes every second on air.
+            combine(
+                broadcastRepository.streamStatus.map { it.connectionStatus }.distinctUntilChanged(),
+                musicRepository.playbackState.map { it.isPlaying }.distinctUntilChanged(),
+                settingsRepository.settings.map { it.micSettings.enabled }.distinctUntilChanged(),
+                broadcastRepository.recordingState.map { it.isRecording }.distinctUntilChanged()
+            ) { status, _, mic, _ -> status to mic }.collect { (status, mic) ->
+                micOn = mic
+                updateNotification(status)
             }
         }
     }
@@ -102,42 +120,35 @@ class BroadcastForegroundService : Service() {
                     guestCallActive.set(true)
                 }
                 acquireLocks()
-                promoteToForeground(broadcastRepository.connectionStatus.value)
+                promoteToForeground(currentStatus())
             }
             ACTION_REFRESH -> {
                 acquireLocks()
-                promoteToForeground(broadcastRepository.connectionStatus.value)
+                promoteToForeground(currentStatus())
             }
             ACTION_GUEST_ENDED -> {
                 guestCallActive.set(false)
-                val status = broadcastRepository.connectionStatus.value
+                val status = currentStatus()
                 // Always promote first — this action may arrive via startForegroundService
                 // from a background caller (Android requires startForeground promptly).
                 promoteToForeground(status)
-                if (status == ConnectionStatus.OFFLINE) {
-                    serviceScope.launch {
-                        stopForeground(STOP_FOREGROUND_REMOVE)
-                        releaseLocks()
-                        stopSelf()
-                    }
+                if (status == ConnectionStatus.OFFLINE && !hasOtherWork()) {
+                    shutDown()
                 } else {
                     updateNotification(status)
                 }
             }
             ACTION_STOP -> {
                 // Must promote if this command arrived via startForegroundService.
-                promoteToForeground(broadcastRepository.connectionStatus.value)
-                // Only tear down when guest call is also idle.
-                if (guestCallActive.get()) {
-                    AppLogger.i("BroadcastService", "STOP ignored — guest call still active")
-                    updateNotification(broadcastRepository.connectionStatus.value)
+                promoteToForeground(currentStatus())
+                // STOP means "nobody needs the service any more". Check that it is really true:
+                // ending a show while music plays, or pausing music during an offline recording,
+                // used to kill the service (and the recording) anyway.
+                if (currentStatus() != ConnectionStatus.OFFLINE || hasOtherWork()) {
+                    AppLogger.i("BroadcastService", "STOP ignored — still in use")
+                    updateNotification(currentStatus())
                 } else {
-                    serviceScope.launch {
-                        broadcastRepository.disconnect()
-                        stopForeground(STOP_FOREGROUND_REMOVE)
-                        releaseLocks()
-                        stopSelf()
-                    }
+                    shutDown()
                 }
             }
             ACTION_TOGGLE_MIC -> {
@@ -151,7 +162,7 @@ class BroadcastForegroundService : Service() {
                     val updated = current.copy(enabled = enabled, muted = false, pushToTalk = false)
                     settingsRepository.updateMicSettings(updated)
                     broadcastRepository.updateMicSettings(updated)
-                    updateNotification(broadcastRepository.connectionStatus.value)
+                    updateNotification(currentStatus())
                 }
             }
             ACTION_TOGGLE_PLAYBACK -> {
@@ -164,17 +175,25 @@ class BroadcastForegroundService : Service() {
             ACTION_DISCONNECT -> {
                 serviceScope.launch {
                     broadcastRepository.disconnect()
-                    if (guestCallActive.get()) {
-                        updateNotification(ConnectionStatus.OFFLINE)
-                    } else {
-                        stopForeground(STOP_FOREGROUND_REMOVE)
-                        releaseLocks()
-                        stopSelf()
-                    }
+                    if (hasOtherWork()) updateNotification(ConnectionStatus.OFFLINE) else shutDown()
                 }
             }
         }
         return START_NOT_STICKY
+    }
+
+    private fun currentStatus(): ConnectionStatus = broadcastRepository.streamStatus.value.connectionStatus
+
+    /** Anything besides the live stream that still needs the app kept alive in the background. */
+    private fun hasOtherWork(): Boolean = guestCallActive.get() ||
+        musicRepository.playbackState.value.isPlaying ||
+        broadcastRepository.recordingState.value.isRecording
+
+    private fun shutDown() {
+        inForeground = false
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        releaseLocks()
+        stopSelf()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -220,6 +239,7 @@ class BroadcastForegroundService : Service() {
     }
 
     private fun updateNotification(status: ConnectionStatus) {
+        if (!inForeground) return
         val notification = buildNotification(status)
         val nm = getSystemService(NOTIFICATION_SERVICE) as android.app.NotificationManager
         nm.notify(NOTIFICATION_ID, notification)
@@ -227,6 +247,7 @@ class BroadcastForegroundService : Service() {
 
     private fun promoteToForeground(status: ConnectionStatus) {
         val notification = buildNotification(status)
+        inForeground = true
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 var serviceType = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
@@ -242,7 +263,9 @@ class BroadcastForegroundService : Service() {
         } catch (e: Exception) {
             AppLogger.e("BroadcastService", "startForeground failed; continuing offline service", e)
             try {
-                startForeground(NOTIFICATION_ID, notification)
+                // Android 14+ refuses the microphone type from the background. Without a type the
+                // manifest's (including microphone) is used and refused again, so ask for playback only.
+                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
             } catch (e2: Exception) {
                 AppLogger.e("BroadcastService", "Fallback startForeground also failed", e2)
             }
@@ -256,9 +279,13 @@ class BroadcastForegroundService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val guest = guestCallActive.get()
+        val playing = musicRepository.playbackState.value.isPlaying
+        val recording = broadcastRepository.recordingState.value.isRecording
         val statusText = when {
             guest && status == ConnectionStatus.LIVE -> getString(R.string.notification_live_guest)
             guest -> getString(R.string.notification_guest_call)
+            status == ConnectionStatus.OFFLINE && recording -> getString(R.string.notification_recording)
+            status == ConnectionStatus.OFFLINE && playing -> getString(R.string.notification_music)
             status == ConnectionStatus.OFFLINE -> getString(R.string.notification_offline)
             status == ConnectionStatus.CONNECTING -> getString(R.string.notification_connecting)
             status == ConnectionStatus.LIVE -> getString(R.string.notification_live)
@@ -268,16 +295,31 @@ class BroadcastForegroundService : Service() {
             status == ConnectionStatus.CONNECTING ||
             guest
         return NotificationCompat.Builder(this, NotificationChannels.BROADCAST_CHANNEL_ID)
-            .setContentTitle(getString(R.string.notification_title))
+            .setContentTitle(
+                getString(if (status == ConnectionStatus.OFFLINE) R.string.app_name else R.string.notification_title)
+            )
             .setContentText(statusText)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
             .setContentIntent(openIntent)
             .setOngoing(ongoing)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-            .addAction(R.drawable.ic_launcher_foreground, getString(R.string.action_disconnect), disconnectPendingIntent())
-            .addAction(R.drawable.ic_launcher_foreground, getString(R.string.action_mic_on), micTogglePendingIntent())
-            .addAction(R.drawable.ic_launcher_foreground, getString(R.string.action_play), playPendingIntent())
+            .apply {
+                if (status != ConnectionStatus.OFFLINE) {
+                    addAction(R.drawable.ic_launcher_foreground, getString(R.string.action_disconnect), disconnectPendingIntent())
+                }
+            }
+            // Labels say what the tap will do (they used to read "Mic On" / "Play" all the time).
+            .addAction(
+                R.drawable.ic_launcher_foreground,
+                getString(if (micOn) R.string.action_mic_off else R.string.action_mic_on),
+                micTogglePendingIntent()
+            )
+            .addAction(
+                R.drawable.ic_launcher_foreground,
+                getString(if (playing) R.string.action_pause else R.string.action_play),
+                playPendingIntent()
+            )
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .build()
     }

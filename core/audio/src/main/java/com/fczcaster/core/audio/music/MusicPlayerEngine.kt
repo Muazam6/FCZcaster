@@ -51,6 +51,8 @@ class MusicPlayerEngine @Inject constructor(
     private var queue: List<Track> = emptyList()
     private var queueIndex = 0
     private var player: ExoPlayer? = null
+    /** Unplayable files skipped in a row (main thread only). */
+    private var skippedAfterError = 0
 
     private val _playbackState = MutableStateFlow(PlaybackState())
     val playbackState: StateFlow<PlaybackState> = _playbackState.asStateFlow()
@@ -84,8 +86,17 @@ class MusicPlayerEngine @Inject constructor(
 
         override fun onPlayerError(error: PlaybackException) {
             AppLogger.e(TAG, "Playback error: ${error.message}", error)
-            _playbackState.update { it.copy(isPlaying = false, isPaused = false) }
             stopPositionTicker()
+            // One damaged / deleted / unsupported file must not leave the show with dead air:
+            // move on to the next song, but give up after a few so a broken library can't loop.
+            val wantedToPlay = player?.playWhenReady == true
+            if (wantedToPlay && queue.size > 1 && skippedAfterError < MAX_ERROR_SKIPS) {
+                skippedAfterError++
+                AppLogger.w(TAG, "Skipping unplayable track: ${queue.getOrNull(queueIndex)?.title}")
+                advanceOrStop()
+            } else {
+                _playbackState.update { it.copy(isPlaying = false, isPaused = false) }
+            }
         }
     }
 
@@ -170,7 +181,11 @@ class MusicPlayerEngine @Inject constructor(
             val previousTrack = queue.getOrNull(queueIndex)
             queue = tracks
             queueIndex = startIndex.coerceIn(0, maxOf(0, tracks.size - 1))
-            if (tracks.isEmpty()) return@runOnMain
+            if (tracks.isEmpty()) {
+                _playbackState.value = PlaybackState() // otherwise the removed song stays on the player
+                return@runOnMain
+            }
+            if (autoPlay) skippedAfterError = 0
             val targetTrack = tracks.getOrNull(queueIndex)
             val exoPlayer = player
             // Queuing a track (e.g. a single tap that just adds it to the queue) must not
@@ -191,8 +206,10 @@ class MusicPlayerEngine @Inject constructor(
     fun play() {
         runOnMain {
             if (queue.isEmpty()) return@runOnMain
+            skippedAfterError = 0
             val exoPlayer = ensurePlayer()
-            if (exoPlayer.mediaItemCount == 0) {
+            // After a playback error ExoPlayer is idle and needs prepare() again.
+            if (exoPlayer.mediaItemCount == 0 || exoPlayer.playerError != null) {
                 loadTrackAt(queueIndex, autoPlay = true)
             } else {
                 exoPlayer.playWhenReady = true
@@ -240,6 +257,7 @@ class MusicPlayerEngine @Inject constructor(
     fun next() {
         runOnMain {
             if (queue.isEmpty()) return@runOnMain
+            skippedAfterError = 0
             queueIndex = nextIndex(shuffle = settingsRef.get().shuffle)
             loadTrackAt(queueIndex, autoPlay = true)
         }
@@ -342,6 +360,7 @@ class MusicPlayerEngine @Inject constructor(
     }
 
     private fun handleTrackEnded() {
+        skippedAfterError = 0
         val settings = settingsRef.get()
         when (settings.repeatMode) {
             RepeatMode.ONE -> {
@@ -349,14 +368,18 @@ class MusicPlayerEngine @Inject constructor(
                 exoPlayer.seekTo(0)
                 exoPlayer.play()
             }
-            RepeatMode.ALL, RepeatMode.OFF -> {
-                queueIndex = nextIndex(settings.shuffle)
-                if (queueIndex == 0 && settings.repeatMode == RepeatMode.OFF && !settings.shuffle) {
-                    stop()
-                } else {
-                    loadTrackAt(queueIndex, autoPlay = true)
-                }
-            }
+            RepeatMode.ALL, RepeatMode.OFF -> advanceOrStop()
+        }
+    }
+
+    /** Next track, or stop at the end of the queue when repeat and shuffle are off. */
+    private fun advanceOrStop() {
+        val settings = settingsRef.get()
+        queueIndex = nextIndex(settings.shuffle)
+        if (queueIndex == 0 && settings.repeatMode == RepeatMode.OFF && !settings.shuffle) {
+            stop()
+        } else {
+            loadTrackAt(queueIndex, autoPlay = true)
         }
     }
 
@@ -384,5 +407,6 @@ class MusicPlayerEngine @Inject constructor(
 
     companion object {
         private const val TAG = "MusicPlayerEngine"
+        private const val MAX_ERROR_SKIPS = 5
     }
 }

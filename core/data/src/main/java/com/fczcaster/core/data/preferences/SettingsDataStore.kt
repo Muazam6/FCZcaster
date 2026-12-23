@@ -2,8 +2,10 @@ package com.fczcaster.core.data.preferences
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.preferencesDataStore
 import com.fczcaster.core.model.AccentColor
 import com.fczcaster.core.model.AppSettings
@@ -29,23 +31,35 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import javax.inject.Inject
 import javax.inject.Singleton
 
-private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "fczcaster_settings")
+private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(
+    name = "fczcaster_settings",
+    // A half-written file (battery died while saving) resets settings instead of crashing every launch.
+    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() }
+)
 
 @Singleton
 class SettingsDataStore @Inject constructor(
     @ApplicationContext private val context: Context
 ) {
+    /**
+     * Every save writes ALL settings, so read-change-write must be one step. Without this, two
+     * quick changes (e.g. mic + fader) could each start from the old values and undo the other.
+     */
+    private val writeMutex = Mutex()
+
     val settings: Flow<AppSettings> = context.dataStore.data.map { prefs ->
         val schema = prefs[PreferencesKeys.SETTINGS_SCHEMA] ?: 1
         AppSettings(
             // New installs open in the dark studio theme; saved choices are respected.
             themeMode = enumOr(prefs[PreferencesKeys.THEME_MODE], ThemeMode.DARK),
-            accentColor = AccentColor.valueOf(prefs[PreferencesKeys.ACCENT_COLOR] ?: AccentColor.TEAL.name),
+            accentColor = enumOr(prefs[PreferencesKeys.ACCENT_COLOR], AccentColor.TEAL),
             streamConfig = StreamConfig(
-                serverType = ServerType.valueOf(prefs[PreferencesKeys.SERVER_TYPE] ?: ServerType.ICECAST.name),
+                serverType = enumOr(prefs[PreferencesKeys.SERVER_TYPE], ServerType.ICECAST),
                 host = prefs[PreferencesKeys.HOST] ?: "",
                 port = prefs[PreferencesKeys.PORT] ?: 8000,
                 mountPoint = prefs[PreferencesKeys.MOUNT_POINT] ?: "/stream",
@@ -61,7 +75,7 @@ class SettingsDataStore @Inject constructor(
                 bitrate = Bitrate.fromKbps(prefs[PreferencesKeys.BITRATE] ?: 128),
                 sampleRate = SampleRate.fromHz(prefs[PreferencesKeys.SAMPLE_RATE] ?: 44100),
                 channels = if ((prefs[PreferencesKeys.CHANNELS] ?: 2) == 1) AudioChannels.MONO else AudioChannels.STEREO,
-                encoderType = AudioEncoderType.valueOf(prefs[PreferencesKeys.ENCODER_TYPE] ?: AudioEncoderType.MP3.name),
+                encoderType = enumOr(prefs[PreferencesKeys.ENCODER_TYPE], AudioEncoderType.MP3),
                 autoReconnect = prefs[PreferencesKeys.AUTO_RECONNECT] ?: true,
                 // Old default (100 ms) was far too small to ride out a mobile hand-over.
                 bufferSizeMs = (prefs[PreferencesKeys.BUFFER_SIZE_MS] ?: 1000).let { if (schema < 2) maxOf(it, 1000) else it },
@@ -90,7 +104,7 @@ class SettingsDataStore @Inject constructor(
                 volume = prefs[PreferencesKeys.MUSIC_VOLUME] ?: 1.0f,
                 muted = prefs[PreferencesKeys.MUSIC_MUTED] ?: false,
                 shuffle = prefs[PreferencesKeys.MUSIC_SHUFFLE] ?: false,
-                repeatMode = RepeatMode.valueOf(prefs[PreferencesKeys.MUSIC_REPEAT] ?: RepeatMode.OFF.name),
+                repeatMode = enumOr(prefs[PreferencesKeys.MUSIC_REPEAT], RepeatMode.OFF),
                 fadeInMs = prefs[PreferencesKeys.MUSIC_FADE_IN] ?: 0,
                 fadeOutMs = prefs[PreferencesKeys.MUSIC_FADE_OUT] ?: 0,
                 crossfadeMs = prefs[PreferencesKeys.MUSIC_CROSSFADE] ?: 0
@@ -118,10 +132,14 @@ class SettingsDataStore @Inject constructor(
     }
 
     suspend fun update(transform: (AppSettings) -> AppSettings) {
-        saveSettings(transform(settings.first()))
+        writeMutex.withLock { write(transform(settings.first())) }
     }
 
     suspend fun saveSettings(settings: AppSettings) {
+        writeMutex.withLock { write(settings) }
+    }
+
+    private suspend fun write(settings: AppSettings) {
         ThemeAppearanceCache.write(context, settings.themeMode, settings.accentColor)
         context.dataStore.edit { prefs ->
             prefs[PreferencesKeys.THEME_MODE] = settings.themeMode.name

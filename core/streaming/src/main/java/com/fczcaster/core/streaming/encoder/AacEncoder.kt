@@ -58,10 +58,15 @@ class AacEncoder : AudioEncoder {
                 setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
                 setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 16 * 1024)
             }
-            codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC).apply {
-                configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-                start()
+            val created = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
+            try {
+                created.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+                created.start()
+            } catch (e: Exception) {
+                runCatching { created.release() }
+                throw e
             }
+            codec = created
         }
     }
 

@@ -41,7 +41,7 @@ import com.fczcaster.feature.dashboard.components.fczColorsForTheme
 private val steps = listOf(
     "Set your name & photo" to "Setup › Presenter. Tap the photo to pick a picture and type your RJ / DJ name. Both show on the Live screen.",
     "Add your server" to "Setup › Broadcast server. Enter host, port, mount and password, tap Test, then Save profile. Save more servers and switch any time.",
-    "Choose your music" to "Library › tap the folder line, pick your music folder. Drag ≡ to order songs, or build playlists with Select › Add to playlist.",
+    "Choose your music" to "Library › tap + and pick one or many songs. You can add more during a show. Drag ≡ to order songs, or build playlists with Select › Add to playlist.",
     "Turn your mic on" to "Live › MIC card › MIC ON. Music ducks automatically while you talk close to the mic. Too quiet to duck? Raise Gain a little.",
     "Tap GO LIVE" to "Tap the big green button in the middle of the bottom bar. It turns red while on air; tap it and confirm to end the show.",
     "Invite a guest" to "Optional: GUEST card › Invite and share the link. Up to five guests join from any browser — mute or remove each one."
@@ -55,7 +55,7 @@ private val tips = listOf(
     "Appearance: Light or Slate theme, or follow your phone. The layout is compact for small phones.",
     "Use headphones so guests don't hear themselves echo, and so music doesn't leak into your mic.",
     "Removing guests needs the latest api.php and guest.js uploaded to your guest call server.",
-    "Shoutcast with a username: enter it as Username:Password in the password field."
+    "Shoutcast with a username: type it in DJ name, or enter Username:Password in the password field."
 )
 
 /** SETUP › How to use. */

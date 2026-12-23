@@ -3,6 +3,7 @@ package com.fczcaster.core.streaming.protocol
 import com.fczcaster.core.common.AppLogger
 import com.fczcaster.core.model.StreamConfig
 import com.fczcaster.core.streaming.encoder.AudioEncoder
+import com.fczcaster.core.streaming.protocol.StreamSocketHelper.headerSafe
 import java.io.BufferedOutputStream
 import java.io.BufferedReader
 import java.io.InputStreamReader
@@ -37,7 +38,11 @@ class ShoutcastClient(
         val login = buildSourcePassword(
             password = sanitized.password,
             streamId = sanitized.shoutcastStreamId,
-            username = sanitized.username.ifBlank { sanitized.shoutcastDjName }
+            // The Shoutcast form only shows "DJ name". The hidden Icecast username defaults to
+            // "source", which used to win and turned a plain password into "source:password".
+            username = sanitized.shoutcastDjName.ifBlank {
+                sanitized.username.takeUnless { it.equals("source", ignoreCase = true) }.orEmpty()
+            }
         )
         require(login.isNotBlank()) { "Password is empty" }
 
@@ -81,6 +86,15 @@ class ShoutcastClient(
             connectTimeoutMs = connectTimeoutMs,
             handshakeTimeoutMs = handshakeTimeoutMs
         )
+        try {
+            handshake(sock, config, login, port)
+        } catch (e: Throwable) {
+            runCatching { sock.close() } // never leak the socket on a failed login
+            throw e
+        }
+    }
+
+    private fun handshake(sock: Socket, config: StreamConfig, login: String, port: Int) {
         val out = BufferedOutputStream(sock.getOutputStream())
         val reader = BufferedReader(InputStreamReader(sock.getInputStream(), StandardCharsets.UTF_8))
 
@@ -105,11 +119,11 @@ class ShoutcastClient(
         drainOptionalAuthHeaders(reader, sock)
 
         // Phase 2 — headers after OK2
-        val stationName = config.streamName.ifBlank { "FCZCaster Live" }
+        val stationName = headerSafe(config.streamName).ifBlank { "FCZCaster Live" }
         val headers = buildString {
             append("icy-name:$stationName\r\n")
-            append("icy-genre:${config.streamGenre.ifBlank { "Various" }}\r\n")
-            append("icy-url:${config.streamUrl.ifBlank { "https://www.friendchatzone.com" }}\r\n")
+            append("icy-genre:${headerSafe(config.streamGenre).ifBlank { "Various" }}\r\n")
+            append("icy-url:${headerSafe(config.streamUrl).ifBlank { "https://www.friendchatzone.com" }}\r\n")
             append("icy-pub:${if (config.shoutcastPublic) 1 else 0}\r\n")
             append("icy-br:${config.bitrate.kbps}\r\n")
             append("icy-irc:#shoutcast\r\n")

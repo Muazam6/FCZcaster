@@ -37,15 +37,13 @@ import androidx.compose.material.icons.filled.CheckBox
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DragIndicator
-import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlaylistAdd
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shuffle
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -111,8 +109,6 @@ fun MusicLibraryScreen(
     isPlaying: Boolean = false,
     browser: MusicBrowserUiState,
     onBrowserChange: (MusicBrowserUiState) -> Unit,
-    onScanDevice: () -> Unit,
-    onSelectFolder: () -> Unit,
     onTrackClick: (Track) -> Unit,
     onPlayTracksInOrder: (List<Track>, Int) -> Unit,
     onRemoveTrack: (Track) -> Unit,
@@ -127,7 +123,9 @@ fun MusicLibraryScreen(
     nowPlayingFraction: Float = 0f,
     isLive: Boolean = false,
     onTogglePlayPause: () -> Unit = {},
-    onReorderLibrary: (List<Long>) -> Unit = {}
+    onReorderLibrary: (List<Long>) -> Unit = {},
+    /** Opens the system picker for one or many songs. */
+    onAddSongs: () -> Unit = {}
 ) {
     CompositionLocalProvider(LocalFcz provides fczColorsForTheme()) {
         val c = LocalFcz.current
@@ -183,9 +181,10 @@ fun MusicLibraryScreen(
                         )
                     } else {
                         LibraryTitle(
-                            onRescan = onScanDevice,
                             onSelect = { update { copy(selectMode = true, libraryTab = 0) } },
-                            hasTracks = state.tracks.isNotEmpty()
+                            hasTracks = state.tracks.isNotEmpty(),
+                            onAddSongs = onAddSongs,
+                            onClearAll = onRemoveAllTracks
                         )
                     }
                     SearchField(
@@ -206,14 +205,10 @@ fun MusicLibraryScreen(
                         )
                     }
                     if (browser.libraryTab == 0) {
-                        FolderRow(
-                            folderUri = state.musicFolderUri,
-                            scanning = state.isScanning,
-                            playlistName = state.activePlaylistName,
-                            onChangeFolder = onSelectFolder,
-                            onClearAll = onRemoveAllTracks,
-                            hasTracks = state.tracks.isNotEmpty()
-                        )
+                        state.activePlaylistName?.let { name ->
+                            Text("▶ $name", style = FczType.label(12.sp, 0.6.sp), color = c.cyanText, maxLines = 1,
+                                overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth())
+                        }
                         TrackList(
                             tracks = filteredTracks,
                             query = browser.trackSearchQuery,
@@ -222,13 +217,19 @@ fun MusicLibraryScreen(
                             selectMode = browser.selectMode,
                             selectedKeys = browser.selectedKeys,
                             onToggleSelect = { key ->
-                                update { copy(selectedKeys = if (key in selectedKeys) selectedKeys - key else selectedKeys + key) }
+                                // Long-press and "Add to playlist…" arrive here with selection still off:
+                                // switch it on, or nothing visible happens.
+                                update {
+                                    if (!selectMode) copy(selectMode = true, selectedKeys = setOf(key))
+                                    else copy(selectedKeys = if (key in selectedKeys) selectedKeys - key else selectedKeys + key)
+                                }
                             },
                             onQueue = onTrackClick,
                             onPlayFrom = { index -> onPlayTracksInOrder(filteredTracks, index) },
                             onRemove = onRemoveTrack,
                             canReorder = browser.trackSearchQuery.isBlank() && !browser.selectMode,
                             onReorder = onReorderLibrary,
+                            onPickSongs = onAddSongs,
                             modifier = Modifier.weight(1f)
                         )
                         if (browser.selectMode) {
@@ -312,16 +313,28 @@ fun MusicLibraryScreen(
 // ------------------------------------------------------------------ headers
 
 @Composable
-private fun LibraryTitle(onRescan: () -> Unit, onSelect: () -> Unit, hasTracks: Boolean) {
+private fun LibraryTitle(
+    onSelect: () -> Unit,
+    hasTracks: Boolean,
+    onAddSongs: () -> Unit,
+    onClearAll: () -> Unit
+) {
     val c = LocalFcz.current
+    var menu by remember { mutableStateOf(false) }
     Row(
         Modifier.fillMaxWidth().padding(top = 8.dp).height(40.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Text("Library", style = FczType.heading(26.sp), color = c.ink, modifier = Modifier.weight(1f))
-        FczIconButton(Icons.Default.Refresh, "Rescan music folder", onRescan)
+        FczIconButton(Icons.Default.Add, "Add songs", onAddSongs)
         FczIconButton(Icons.Default.CheckBox, "Select tracks", onSelect, enabled = hasTracks)
+        Box {
+            FczIconButton(Icons.Default.MoreVert, "Library options", { menu = true })
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                DropdownMenuItem(text = { Text("Clear library") }, enabled = hasTracks, onClick = { menu = false; onClearAll() })
+            }
+        }
     }
 }
 
@@ -375,56 +388,6 @@ private fun SearchField(value: String, placeholder: String, onValueChange: (Stri
             }
         }
     }
-}
-
-@Composable
-private fun FolderRow(
-    folderUri: String?,
-    scanning: Boolean,
-    playlistName: String?,
-    onChangeFolder: () -> Unit,
-    onClearAll: () -> Unit,
-    hasTracks: Boolean
-) {
-    val c = LocalFcz.current
-    var menu by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().height(24.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Icon(Icons.Default.Folder, null, tint = c.muted, modifier = Modifier.size(16.dp))
-        Text(
-            folderLabel(folderUri),
-            style = FczType.num(11.sp), color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false).clickable(onClick = onChangeFolder)
-        )
-        if (scanning) {
-            CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = c.cyanText)
-            Text("Scanning…", style = FczType.body(11.sp), color = c.muted)
-        }
-        Spacer(Modifier.weight(1f))
-        if (playlistName != null) {
-            Text("▶ $playlistName", style = FczType.label(12.sp, 0.6.sp), color = c.cyanText, maxLines = 1,
-                overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-        }
-        Box {
-            Box(Modifier.size(32.dp).clickable { menu = true }.semantics { contentDescription = "Library options" },
-                contentAlignment = Alignment.Center) {
-                Icon(Icons.Default.MoreVert, null, tint = c.muted, modifier = Modifier.size(18.dp))
-            }
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                DropdownMenuItem(text = { Text("Change music folder") }, onClick = { menu = false; onChangeFolder() })
-                DropdownMenuItem(text = { Text("Clear library") }, enabled = hasTracks, onClick = { menu = false; onClearAll() })
-            }
-        }
-    }
-}
-
-private fun folderLabel(uri: String?): String {
-    if (uri.isNullOrBlank()) return "No folder picked · tap to choose"
-    val decoded = try {
-        java.net.URLDecoder.decode(uri, "UTF-8")
-    } catch (_: Exception) {
-        uri
-    }
-    return decoded.substringAfterLast(':').ifBlank { decoded.substringAfterLast('/') }.ifBlank { "Music folder" }
 }
 
 // ------------------------------------------------------------------ track list
@@ -539,6 +502,7 @@ private fun TrackList(
     onRemove: (Track) -> Unit,
     canReorder: Boolean,
     onReorder: (List<Long>) -> Unit,
+    onPickSongs: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val c = LocalFcz.current
@@ -557,13 +521,15 @@ private fun TrackList(
         modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(c.card).border(1.dp, c.cardBorder, RoundedCornerShape(14.dp))
     ) {
         if (shown.isEmpty()) {
-            Text(
-                if (query.isBlank()) "No tracks yet. Tap the folder line above to pick your music folder, then rescan."
-                else "No songs match “$query”.",
-                style = FczType.body(13.sp), color = c.muted, modifier = Modifier.padding(16.dp)
-            )
-        }
-        LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(horizontal = 10.dp)) {
+            if (query.isBlank()) {
+                EmptyLibrary(onPickSongs)
+            } else {
+                Text(
+                    "No songs match “$query”.",
+                    style = FczType.body(13.sp), color = c.muted, modifier = Modifier.padding(16.dp)
+                )
+            }
+        } else LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(horizontal = 10.dp)) {
             itemsIndexed(shown, key = { _, t -> trackSelectionKey(t) }) { index, track ->
                 val key = trackSelectionKey(track)
                 val playingThis = currentUri != null && track.uri == currentUri
@@ -646,6 +612,29 @@ private fun TrackList(
     }
 }
 
+/** First start: say what is missing and how to add it. */
+@Composable
+private fun EmptyLibrary(onPickSongs: () -> Unit) {
+    val c = LocalFcz.current
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item { Text("No music yet", style = FczType.heading(20.sp), color = c.ink) }
+        item {
+            Text(
+                "Pick one or many songs from your phone. Add more any time with +, even during a show.",
+                style = FczType.body(13.sp), color = c.muted
+            )
+        }
+        item {
+            FczButton("Add songs", onPickSongs, Modifier.fillMaxWidth(), style = FczButtonStyle.GREEN, height = 48.dp,
+                fontSize = 15.sp, icon = Icons.Default.LibraryMusic)
+        }
+    }
+}
+
 @Composable
 private fun CheckBoxBox(checked: Boolean) {
     val c = LocalFcz.current
@@ -706,7 +695,7 @@ private fun PlaylistList(
                 Icon(Icons.Default.Add, null, tint = c.ink, modifier = Modifier.size(22.dp))
                 Text("NEW PLAYLIST", style = FczType.label(15.sp, 1.sp), color = c.ink)
                 Spacer(Modifier.weight(1f))
-                Text(if (canCreate) "Pick tracks" else "Scan music first", style = FczType.body(12.sp), color = c.muted)
+                Text(if (canCreate) "Pick tracks" else "Add music first", style = FczType.body(12.sp), color = c.muted)
             }
         }
         if (playlists.isEmpty()) {

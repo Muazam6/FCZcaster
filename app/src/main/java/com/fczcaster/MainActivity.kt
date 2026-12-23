@@ -118,25 +118,22 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var guestCallController: GuestCallController
     @Inject lateinit var settingsRepository: SettingsRepository
 
-    private val folderPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        val callback = folderUriCallback
-        folderUriCallback = null
-        if (uri == null) {
-            Toast.makeText(this, "Folder not selected", Toast.LENGTH_SHORT).show()
-            return@registerForActivityResult
-        }
+    /** Single songs. No storage permission needed: the system picker grants access per file. */
+    private val songPicker = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        val callback = songsCallback
+        songsCallback = null
+        if (uris.isNotEmpty()) callback?.invoke(uris.map { it.toString() })
+    }
+    private var songsCallback: ((List<String>) -> Unit)? = null
+
+    fun pickSongs(onUris: (List<String>) -> Unit) {
+        songsCallback = onUris
         try {
-            contentResolver.takePersistableUriPermission(
-                uri,
-                Intent.FLAG_GRANT_READ_URI_PERMISSION
-            )
-        } catch (_: SecurityException) {
+            songPicker.launch(arrayOf("audio/*", "application/ogg"))
+        } catch (e: Exception) {
+            songsCallback = null
+            Toast.makeText(this, "Could not open the song picker on this device", Toast.LENGTH_LONG).show()
         }
-        callback?.invoke(uri.toString()) ?: Toast.makeText(
-            this,
-            "Could not read folder — try again",
-            Toast.LENGTH_SHORT
-        ).show()
     }
 
     private val recordingFolderPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -195,7 +192,12 @@ class MainActivity : ComponentActivity() {
         val dir = java.io.File(filesDir, "presenter").apply { mkdirs() }
         dir.listFiles()?.forEach { it.delete() }
         val file = java.io.File(dir, "photo_${System.currentTimeMillis()}.jpg")
-        file.outputStream().use { out.compress(android.graphics.Bitmap.CompressFormat.JPEG, 88, it) }
+        // Phone cameras store photos sideways plus a rotation tag; apply it or the picture lies down.
+        val degrees = photoRotation(uri)
+        val upright = if (degrees == 0f) out else android.graphics.Bitmap.createBitmap(
+            out, 0, 0, out.width, out.height, android.graphics.Matrix().apply { postRotate(degrees) }, true
+        )
+        file.outputStream().use { upright.compress(android.graphics.Bitmap.CompressFormat.JPEG, 88, it) }
         if (out !== square) out.recycle()
         if (square !== src) square.recycle()
         src.recycle()
@@ -204,24 +206,22 @@ class MainActivity : ComponentActivity() {
         null
     }
 
-    private var folderUriCallback: ((String) -> Unit)? = null
-    private var recordingFolderCallback: ((String) -> Unit)? = null
-
-    fun pickMusicFolder(onUri: (String) -> Unit) {
-        folderUriCallback = onUri
-        window.decorView.post {
-            try {
-                folderPicker.launch(null)
-            } catch (e: Exception) {
-                folderUriCallback = null
-                Toast.makeText(
-                    this,
-                    "Could not open folder picker on this device",
-                    Toast.LENGTH_LONG
-                ).show()
-            }
+    private fun photoRotation(uri: android.net.Uri): Float = runCatching {
+        val orientation = contentResolver.openInputStream(uri)?.use {
+            android.media.ExifInterface(it).getAttributeInt(
+                android.media.ExifInterface.TAG_ORIENTATION,
+                android.media.ExifInterface.ORIENTATION_NORMAL
+            )
         }
-    }
+        when (orientation) {
+            android.media.ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+            android.media.ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+            android.media.ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+            else -> 0f
+        }
+    }.getOrDefault(0f)
+
+    private var recordingFolderCallback: ((String) -> Unit)? = null
 
     fun pickRecordingFolder(onUri: (String) -> Unit) {
         recordingFolderCallback = onUri
@@ -280,20 +280,9 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
-            val musicPermissions = remember {
-                buildList {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                        add(Manifest.permission.READ_MEDIA_AUDIO)
-                    } else {
-                        add(Manifest.permission.READ_EXTERNAL_STORAGE)
-                    }
-                }
-            }
             var pendingConnect by remember { mutableStateOf(false) }
             var pendingMicEnable by remember { mutableStateOf(false) }
             var pendingInviteGuest by remember { mutableStateOf(false) }
-            var pendingMusicScan by remember { mutableStateOf(false) }
-
             val connectPermissionState = rememberMultiplePermissionsState(connectPermissions) { results ->
                 val micOk = results[Manifest.permission.RECORD_AUDIO] == true || hasMicPermission()
                 when {
@@ -338,26 +327,6 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
-            val musicPermissionState = rememberMultiplePermissionsState(musicPermissions) { results ->
-                val storageOk = results.values.any { it } || hasStoragePermission()
-                if (pendingMusicScan) {
-                    pendingMusicScan = false
-                    if (storageOk) {
-                        // Scan must always target a selected folder — never the whole phone.
-                        if (libraryState.musicFolderUri.isNullOrBlank()) {
-                            pickMusicFolder { viewModel.scanMusic(it) }
-                        } else {
-                            viewModel.scanMusic("")
-                        }
-                    } else {
-                        Toast.makeText(
-                            this@MainActivity,
-                            "Music / storage permission is required to scan songs",
-                            Toast.LENGTH_LONG
-                        ).show()
-                    }
-                }
-            }
             val navController = rememberNavController()
             val currentRoute = navController.currentBackStackEntryAsState().value?.destination?.route
             val musicBrowserUi by viewModel.musicBrowserUi.collectAsStateWithLifecycle()
@@ -389,6 +358,9 @@ class MainActivity : ComponentActivity() {
                     }
                     currentRoute != null && currentRoute !in topLevel -> navController.popBackStack()
                     currentRoute != null && currentRoute != "home" -> goTab("home")
+                    // finish() destroys the player and ends the guest call. On air, Back must only
+                    // hide the app, like Home does.
+                    viewModel.isSessionBusy() -> moveTaskToBack(true)
                     else -> finish()
                 }
             }
@@ -544,24 +516,11 @@ class MainActivity : ComponentActivity() {
                                     )
                                 }
                                 composable("library") {
-                                    val scanWithPermissions = {
-                                        if (!hasStoragePermission()) {
-                                            pendingMusicScan = true
-                                            musicPermissionState.launchMultiplePermissionRequest()
-                                        } else if (libraryState.musicFolderUri.isNullOrBlank()) {
-                                            // Scan must always target a selected folder — never the whole phone.
-                                            pickMusicFolder { viewModel.scanMusic(it) }
-                                        } else {
-                                            viewModel.scanMusic("")
-                                        }
-                                    }
                                     MusicLibraryScreen(
                                         state = libraryState,
                                         isPlaying = playbackState.isPlaying,
                                         browser = musicBrowserUi,
                                         onBrowserChange = viewModel::setMusicBrowserUi,
-                                        onScanDevice = scanWithPermissions,
-                                        onSelectFolder = { pickMusicFolder { viewModel.scanMusic(it) } },
                                         onTrackClick = viewModel::queueTrack,
                                         onPlayTracksInOrder = viewModel::playTracksInOrder,
                                         onRemoveTrack = viewModel::removeTrack,
@@ -578,7 +537,8 @@ class MainActivity : ComponentActivity() {
                                         } else 0f,
                                         isLive = connectionStatus == ConnectionStatus.LIVE,
                                         onTogglePlayPause = viewModel::toggleMusicPlayback,
-                                        onReorderLibrary = viewModel::reorderLibrary
+                                        onReorderLibrary = viewModel::reorderLibrary,
+                                        onAddSongs = { pickSongs { viewModel.addSongs(it) } }
                                     )
                                 }
                                 composable("music") {
@@ -708,14 +668,5 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return true
         return ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) ==
             PackageManager.PERMISSION_GRANTED
-    }
-
-    private fun hasStoragePermission(): Boolean {
-        val permission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            Manifest.permission.READ_MEDIA_AUDIO
-        } else {
-            Manifest.permission.READ_EXTERNAL_STORAGE
-        }
-        return ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
     }
 }

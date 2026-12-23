@@ -36,6 +36,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
@@ -54,7 +56,8 @@ class BroadcastRepositoryImpl @Inject constructor(
     private val settingsRepository: SettingsRepository
 ) : BroadcastRepository {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private var mixerEngine: AudioMixerEngine? = null
+    @Volatile private var mixerEngine: AudioMixerEngine? = null
+    private val mixerMutex = Mutex()
     private var currentConfig: StreamConfig? = null
     private var meterJob: Job? = null
 
@@ -88,7 +91,12 @@ class BroadcastRepositoryImpl @Inject constructor(
      * speed (mono: double speed). The mixer is now rebuilt whenever rate or channels change,
      * and the music tap is switched to the same format.
      */
-    private suspend fun ensureMixer(config: StreamConfig, attachToStream: Boolean): AudioMixerEngine = withContext(Dispatchers.IO) {
+    private suspend fun ensureMixer(config: StreamConfig, attachToStream: Boolean): AudioMixerEngine =
+        // Serialized: app start, Mic On, guest call and Connect can all ask at the same moment.
+        // Two callers used to create two mixers, with one left running and stealing music audio.
+        mixerMutex.withLock { ensureMixerLocked(config, attachToStream) }
+
+    private suspend fun ensureMixerLocked(config: StreamConfig, attachToStream: Boolean): AudioMixerEngine = withContext(Dispatchers.IO) {
         mixerEngine?.let { existing ->
             val formatMatches = existing.mixerSampleRate() == config.sampleRate.hz &&
                 existing.mixerChannelCount() == config.channels.count
@@ -247,6 +255,14 @@ class BroadcastRepositoryImpl @Inject constructor(
                 val elapsed = System.currentTimeMillis() - startedAt
                 _recordingState.value = _recordingState.value.copy(elapsedMs = elapsed)
                 delay(1000)
+            }
+            // stopShowRecording() cancels this job first, so getting here means the writer gave up
+            // by itself (storage full, card removed, no encoder). Clear REC so it can be restarted.
+            if (isActive && _recordingState.value.isRecording) {
+                mixer.removeOnMixedPcmListener(recorderPcmTap)
+                mixer.setRecordingLive(false)
+                _recordingState.value = ShowRecordingState(isRecording = false, lastSavedPath = output.second)
+                AppLogger.e(TAG, "Show recording stopped early — check free storage. File: ${output.second}")
             }
         }
         AppLogger.i(TAG, "Show recording started: ${output.second}")

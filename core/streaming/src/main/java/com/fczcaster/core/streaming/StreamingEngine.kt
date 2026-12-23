@@ -172,10 +172,13 @@ class StreamingEngine @Inject constructor() {
             acceptingPcm = true // start buffering immediately; audio during the handshake is kept
             mixerEngine?.setStreamLive(true)
             val result = withContext(Dispatchers.IO) {
-                setupEncoder(config)
-                client.connect(config)
+                openConnection(config)
             }
-            if (result.isSuccess) {
+            if (userDisconnected.get()) {
+                // END was pressed during the handshake: disconnect() is waiting on this mutex and
+                // cleans up. Going LIVE here left the UI stuck on air after the show was ended.
+                AppLogger.i(TAG, "Connect finished after the user ended the show; closing")
+            } else if (result.isSuccess) {
                 onConnected(config)
             } else if (config.autoReconnect && !userDisconnected.get()) {
                 val cause = result.exceptionOrNull()?.message ?: "Connection failed"
@@ -213,6 +216,14 @@ class StreamingEngine @Inject constructor() {
                 }
                 runCatching { client.disconnect() }
                 runCatching { encoder.release() }
+                // Repeat the reset: a connect that held the mutex may have published LIVE and
+                // restarted these jobs after the first reset above.
+                reconnectJob?.cancel()
+                watchdogJob?.cancel()
+                telemetryJob?.cancel()
+                acceptingPcm = false
+                mixerEngine?.setStreamLive(false)
+                _streamStatus.value = StreamStatus(connectionStatus = ConnectionStatus.OFFLINE)
             }
         }
         AppLogger.i(TAG, "Stream disconnected")
@@ -244,6 +255,19 @@ class StreamingEngine @Inject constructor() {
         startWatchdog()
         startTelemetry()
         AppLogger.i(TAG, "Stream live ($serverLabel), backlog=${readyFrames.size} frames")
+    }
+
+    /**
+     * Encoder setup + handshake. Never throws: an encoder that cannot start (no AAC codec, LAME
+     * init failure) used to escape from the reconnect coroutine and crash the app, or leave the
+     * status stuck on CONNECTING.
+     */
+    private fun openConnection(config: StreamConfig): Result<Unit> = try {
+        setupEncoder(config)
+        client.connect(config)
+    } catch (e: Exception) {
+        AppLogger.e(TAG, "Encoder / connection setup failed", e)
+        Result.failure(e)
     }
 
     /** Must only be called while the stream thread is stopped. */
@@ -370,16 +394,15 @@ class StreamingEngine @Inject constructor() {
 
                 val result = connectMutex.withLock {
                     if (userDisconnected.get()) return@launch
-                    withContext(Dispatchers.IO) {
-                        setupEncoder(config)
-                        client.connect(config)
+                    val attemptResult = withContext(Dispatchers.IO) { openConnection(config) }
+                    // Go live while still holding the mutex, so disconnect() cannot slip in between.
+                    if (attemptResult.isSuccess && !userDisconnected.get()) {
+                        reconnectCount++
+                        onConnected(config)
                     }
+                    attemptResult
                 }
-                if (result.isSuccess) {
-                    reconnectCount++
-                    onConnected(config)
-                    return@launch
-                }
+                if (result.isSuccess) return@launch
                 val cause = result.exceptionOrNull()?.message ?: "failed"
                 AppLogger.w(TAG, "Reconnect attempt $attempt failed: $cause")
                 _streamStatus.update { it.copy(errorMessage = "$cause — retrying") }

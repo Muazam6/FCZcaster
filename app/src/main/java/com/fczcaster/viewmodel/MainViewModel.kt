@@ -31,10 +31,12 @@ import com.fczcaster.guestcall.GuestCallController
 import com.fczcaster.service.BroadcastForegroundService
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -165,14 +167,19 @@ class MainViewModel @Inject constructor(
             combine(
                 musicRepository.playbackState.map { it.isPlaying }.distinctUntilChanged(),
                 broadcastRepository.connectionStatus,
-                guestCallController.state.map { it.phase }.distinctUntilChanged()
-            ) { musicPlaying, connStatus, guestPhase ->
+                guestCallController.state.map { it.phase }.distinctUntilChanged(),
+                broadcastRepository.recordingState.map { it.isRecording }.distinctUntilChanged()
+            ) { musicPlaying, connStatus, guestPhase, recording ->
                 val guestActive = guestPhase == GuestCallPhase.WAITING ||
                     guestPhase == GuestCallPhase.CONNECTED ||
                     guestPhase == GuestCallPhase.CREATING ||
                     guestPhase == GuestCallPhase.ENDING
-                musicPlaying || connStatus != ConnectionStatus.OFFLINE || guestActive
-            }.distinctUntilChanged().collect { needsForegroundService ->
+                musicPlaying || connStatus != ConnectionStatus.OFFLINE || guestActive || recording
+            }.distinctUntilChanged().collectLatest { needsForegroundService ->
+                // The player reports "not playing" for a moment between two songs. Stopping right
+                // away meant a restart from the background, which Android 12+ refuses, so music
+                // died after one song with the screen off. collectLatest cancels this wait.
+                if (!needsForegroundService) delay(SERVICE_STOP_DELAY_MS)
                 try {
                     if (needsForegroundService) {
                         BroadcastForegroundService.start(context)
@@ -272,6 +279,13 @@ class MainViewModel @Inject constructor(
     fun clearConnectionTestMessage() {
         _connectionTestMessage.value = null
     }
+
+    /** True while leaving the app must not end anything (on air, guest call, recording, music). */
+    fun isSessionBusy(): Boolean =
+        streamStatus.value.connectionStatus != ConnectionStatus.OFFLINE ||
+            playbackState.value.isPlaying ||
+            recordingState.value.isRecording ||
+            guestCallController.isSessionActive()
 
     fun disconnect() {
         viewModelScope.launch {
@@ -417,18 +431,18 @@ class MainViewModel @Inject constructor(
         viewModelScope.launch { settingsRepository.updateThemeMode(mode) }
     }
 
-    /**
-     * Scans for music. Always targets a specific, user-selected folder — [folderUri] is
-     * either that folder (explicit pick) or blank, in which case the previously selected
-     * folder is reused. This never scans the whole phone; callers must ensure a folder is
-     * already selected before invoking this with a blank [folderUri] (see MainActivity's
-     * scan button, which redirects to the folder picker when none is set yet).
-     */
-    fun scanMusic(folderUri: String) {
+    /** Adds hand-picked songs to the library (safe on air). */
+    fun addSongs(uris: List<String>) {
         viewModelScope.launch {
-            val target = folderUri.ifBlank { libraryState.value.musicFolderUri.orEmpty() }
-            if (target.isBlank()) return@launch
-            musicRepository.scanStorage(target)
+            val r = musicRepository.addSongs(uris)
+            val text = when {
+                r.overLimit > 0 -> "Added ${r.added}. ${r.overLimit} left out: Android's limit is reached. " +
+                    "Remove songs you don't need, then add more."
+                r.added > 0 -> "Added ${r.added} ${if (r.added == 1) "song" else "songs"}"
+                r.duplicates > 0 -> "Already in your library"
+                else -> "Couldn't add those files"
+            }
+            android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_LONG).show()
         }
     }
 
@@ -540,7 +554,8 @@ class MainViewModel @Inject constructor(
             }
             settingsRepository.saveSettings(
                 cur.copy(
-                    streamConfig = profile.applyTo(cur.streamConfig),
+                    // The station name is on the same form but is not part of a profile.
+                    streamConfig = profile.applyTo(cur.streamConfig).copy(streamName = draft.streamName),
                     serverProfiles = list,
                     activeProfileId = id,
                     guestCallApiBaseUrl = guestCallApiBaseUrl.trim()
@@ -561,7 +576,13 @@ class MainViewModel @Inject constructor(
                 _streamConfigDraft.value.copy(host = "", password = "")
             )
             settingsRepository.saveSettings(
-                cur.copy(serverProfiles = cur.serverProfiles + profile, activeProfileId = profile.id)
+                cur.copy(
+                    // Keep the live config in step with the active profile. It still pointed at the
+                    // previous server, so GO LIVE went to the old server under the new name.
+                    streamConfig = profile.applyTo(cur.streamConfig),
+                    serverProfiles = cur.serverProfiles + profile,
+                    activeProfileId = profile.id
+                )
             )
             _streamConfigDraft.value = profile.applyTo(_streamConfigDraft.value)
             _connectionTestMessage.value = null
@@ -609,5 +630,9 @@ class MainViewModel @Inject constructor(
         super.onCleared()
         guestCallController.endCall()
         musicRepository.release()
+    }
+
+    private companion object {
+        const val SERVICE_STOP_DELAY_MS = 4_000L
     }
 }

@@ -1,7 +1,9 @@
 package com.fczcaster.core.streaming
 
+import com.fczcaster.core.model.AudioEncoderType
 import com.fczcaster.core.model.ServerType
 import com.fczcaster.core.model.StreamConfig
+import com.fczcaster.core.streaming.encoder.AacEncoder
 import com.fczcaster.core.streaming.encoder.Mp3Encoder
 import com.fczcaster.core.streaming.protocol.IcecastClient
 import com.fczcaster.core.streaming.protocol.ShoutcastClient
@@ -21,13 +23,12 @@ object StreamConnectionProbe {
             require(sanitized.username.isNotBlank()) { "Source username is empty" }
         }
 
-        val encoder = Mp3Encoder()
-        encoder.configure(
-            sanitized.sampleRate,
-            sanitized.channels,
-            sanitized.bitrate,
-            sanitized.encoderType
-        )
+        // Only the MIME type is needed for a handshake. Do NOT configure() here: LAME's native
+        // state is shared by the whole process, so that would silence a stream that is on air.
+        val encoder = when (sanitized.encoderType) {
+            AudioEncoderType.MP3 -> Mp3Encoder()
+            AudioEncoderType.AAC -> AacEncoder()
+        }
         val client = when (sanitized.serverType) {
             ServerType.ICECAST -> IcecastClient(encoder)
             ServerType.SHOUTCAST -> ShoutcastClient(encoder)
@@ -51,7 +52,6 @@ object StreamConnectionProbe {
                 client.disconnect()
             } catch (_: Exception) {
             }
-            encoder.release()
         }
     }
 }

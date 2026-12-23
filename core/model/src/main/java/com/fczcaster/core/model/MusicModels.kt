@@ -44,6 +44,14 @@ data class MusicBrowserUiState(
     val playlistName: String = ""
 )
 
+/** Result of adding hand-picked songs. */
+data class AddSongsResult(
+    val added: Int = 0,
+    val duplicates: Int = 0,
+    /** Left out because Android caps how many single files an app may keep access to. */
+    val overLimit: Int = 0
+)
+
 data class ShowRecordingState(
     val isRecording: Boolean = false,
     val elapsedMs: Long = 0L,

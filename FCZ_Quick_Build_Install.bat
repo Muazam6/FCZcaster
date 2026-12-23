@@ -9,12 +9,14 @@ rem ---- Build from the real folder. C:\Muazam\PROJECTS links to D:\PROJECTS, an
 rem      build tool fails ("different roots") when one folder has two drive letters.
 rem      Only switch if the D: folder is the SAME folder (this script exists there too).
 set "ROOT=%~dp0"
-if exist "D:\PROJECTS\FCZcaster\FCZ_MobileAPP\FCZ_Build_Install.bat" set "ROOT=D:\PROJECTS\FCZcaster\FCZ_MobileAPP\"
+rem      Only for the copy under C:\Muazam\PROJECTS. Any other folder builds itself.
+if /i "%CD:~0,18%"=="C:\Muazam\PROJECTS" if exist "D:\PROJECTS\FCZcaster\FCZ_MobileAPP\FCZ_Build_Install.bat" set "ROOT=D:\PROJECTS\FCZcaster\FCZ_MobileAPP\"
 cd /d "%ROOT%"
 echo Building in %ROOT%>> "%LOG%"
 
 rem ---- Java: use JAVA_HOME if set, otherwise Android Studio's bundled JDK ----
 if not defined JAVA_HOME if exist "%ProgramFiles%\Android\Android Studio\jbr\bin\java.exe" set "JAVA_HOME=%ProgramFiles%\Android\Android Studio\jbr"
+if not defined ANDROID_HOME if exist "%LOCALAPPDATA%\Android\Sdk" set "ANDROID_HOME=%LOCALAPPDATA%\Android\Sdk"
 echo JAVA_HOME=%JAVA_HOME%>> "%LOG%"
 
 rem ---- adb from the Android SDK in local.properties ----
@@ -37,7 +39,7 @@ echo BUILD_RESULT=OK>> "%LOG%"
 set "APK="
 for /r "app\build\outputs\apk\debug" %%f in (*.apk) do set "APK=%%f"
 echo APK=%APK%>> "%LOG%"
-if defined APK copy /y "%APK%" "%ROOT%..\FCZCaster-2.0.1-debug.apk" >nul
+if defined APK copy /y "%APK%" "%ROOT%..\FCZCaster-2.0.2-debug.apk" >nul
 
 echo.
 echo [2/3] Installing on your phone...
@@ -50,7 +52,7 @@ if errorlevel 1 (
   echo.
   echo Install failed. Check the phone: USB debugging ON, accept the "Allow USB debugging" prompt,
   echo and on Xiaomi/Redmi also turn on "Install via USB". The APK was copied to:
-  echo   %ROOT%..\FCZCaster-2.0.1-debug.apk
+  echo   %ROOT%..\FCZCaster-2.0.2-debug.apk
   pause
   exit /b 2
 )

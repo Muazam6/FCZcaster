@@ -14,6 +14,7 @@ import io.agora.rtc2.IAudioFrameObserver
 import io.agora.rtc2.IRtcEngineEventHandler
 import io.agora.rtc2.RtcEngine
 import io.agora.rtc2.audio.AudioParams
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -58,6 +59,7 @@ class GuestCallController @Inject constructor(
 
     private var engine: RtcEngine? = null
     private var pollJob: Job? = null
+    private var inviteJob: Job? = null
     /** Record-thread scratch (host mic). Never touched by the playback thread. */
     private var shortScratch = ShortArray(0)
     /**
@@ -130,12 +132,11 @@ class GuestCallController @Inject constructor(
         override fun onUserJoined(uid: Int, elapsed: Int) {
             AppLogger.i(TAG, "Guest uid=$uid joined")
             remoteGuestUids.add(uid)
-            kickedGuestUids.remove(uid)
+            // Slot numbers are reused: a new guest must not inherit the mute of a removed one.
+            if (kickedGuestUids.remove(uid)) mutedGuestUids.remove(uid)
             applyGuestPresenceFromRemotes()
             engine?.updateChannelMediaOptions(publishOptions())
-            if (uid in mutedGuestUids || _state.value.guestMuted) {
-                engine?.muteRemoteAudioStream(uid, true)
-            }
+            engine?.muteRemoteAudioStream(uid, uid in mutedGuestUids || _state.value.guestMuted)
             rebuildGuestList()
         }
 
@@ -329,7 +330,7 @@ class GuestCallController @Inject constructor(
         ) {
             return
         }
-        scope.launch {
+        inviteJob = scope.launch {
             _state.value = GuestCallUiState(
                 phase = GuestCallPhase.CREATING,
                 message = "Creating invite…"
@@ -401,6 +402,8 @@ class GuestCallController @Inject constructor(
                 )
                 broadcastRepository.setGuestMix(_state.value.guestVolume, false)
                 startPolling(baseUrl, result.code.orEmpty())
+            } catch (e: CancellationException) {
+                throw e // endCall() cancelled us and does the cleanup
             } catch (e: Exception) {
                 AppLogger.e(TAG, "inviteGuest failed", e)
                 leaveAgora()
@@ -522,21 +525,27 @@ class GuestCallController @Inject constructor(
     }
 
     fun endCall() {
+        // An invite still being created would otherwise finish later and open a call nobody wants.
+        inviteJob?.cancel()
+        inviteJob = null
         scope.launch {
             val code = _state.value.inviteCode
-            val baseUrl = settingsRepository.settings.first().guestCallApiBaseUrl
-            _state.value = _state.value.copy(phase = GuestCallPhase.ENDING, message = "Ending…")
+            val key = hostKey
+            val savedBaseUrl = activeBaseUrl
             pollJob?.cancel()
             pollJob = null
-            if (code.isNotBlank() && baseUrl.isNotBlank()) {
-                runCatching { api.end(baseUrl, code, hostKey) }
-            }
+            // Leave first, tell the server second: on a bad connection the request can take 20 s,
+            // and the RJ's mic stayed open to the guests all that time.
             leaveAgora()
             remoteGuestUids.clear()
             clearGuestTracking()
             broadcastRepository.clearGuestPcm()
             broadcastRepository.setGuestMix(1f, false)
             _state.value = GuestCallUiState()
+            if (code.isNotBlank()) {
+                val baseUrl = savedBaseUrl.ifBlank { settingsRepository.settings.first().guestCallApiBaseUrl }
+                if (baseUrl.isNotBlank()) runCatching { api.end(baseUrl, code, key) }
+            }
         }
     }
 

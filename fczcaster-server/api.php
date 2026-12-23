@@ -10,7 +10,7 @@
  *   kick       — host removes one guest (v3); status returns participants to the host
  *   status     — waiting / connected / ended + guestCount
  *   end        — host ends room (requires hostKey)
- *   renew      — host gets a fresh Agora token before expiry (requires hostKey)
+ *   renew      — fresh Agora token before expiry (host: hostKey, guest: uid + guestKey)
  *
  * Security (v2):
  *   - create returns a random hostKey; end / renew / keep-alive require it.
@@ -41,14 +41,24 @@ $config = require $configFile;
 
 require_once __DIR__ . '/lib/RtcTokenBuilder2.php';
 
-$dataDir = __DIR__ . '/data';
+// 'data_dir' in config.php can move the database outside the public web folder (see README).
+$dataDir = rtrim((string)($config['data_dir'] ?? ''), '/');
+if ($dataDir === '') {
+    $dataDir = __DIR__ . '/data';
+}
 if (!is_dir($dataDir)) {
     mkdir($dataDir, 0755, true);
 }
 $dbPath = $dataDir . '/invites.sqlite';
 
-/** Stale guest slots free after this many seconds without heartbeat/leave. */
-const PARTICIPANT_STALE_SECONDS = 60;
+/**
+ * Stale guest slots free after this many seconds without heartbeat/leave.
+ * Browsers slow timers in background tabs to one per minute, so 60 s dropped guests who were
+ * still talking. It must stay well above that.
+ */
+const PARTICIPANT_STALE_SECONDS = 150;
+/** Finished invites are deleted from the database after this long. */
+const INVITE_KEEP_SECONDS = 7 * 86400;
 
 try {
     $pdo = new PDO('sqlite:' . $dbPath);
@@ -408,6 +418,10 @@ function handle_heartbeat(PDO $pdo, array $input): void
         if ($k->fetch()) {
             json_error('The host removed you from this call', 403);
         }
+        $inv = fetch_invite($pdo, $code);
+        if (!$inv || $inv['status'] === 'ended' || (int)$inv['expires_at'] < $now) {
+            json_error('This call has ended', 410);
+        }
         // Slot already freed (stale cleanup or leave) — guest should re-join.
         json_error('Not in call', 410);
     }
@@ -510,19 +524,32 @@ function handle_renew(PDO $pdo, array $config, array $input): void
     if (!$row || $row['status'] === 'ended') {
         json_error('Call has ended', 410);
     }
-    require_host($row, $input);
+    $guestKey = (string)($input['guestKey'] ?? '');
+    if ($guestKey !== '') {
+        // Guests need new tokens too, or they drop out of shows longer than token_ttl_seconds.
+        $uid = (int)($input['uid'] ?? 0);
+        $q = $pdo->prepare('SELECT guest_key FROM participants WHERE code = ? AND uid = ?');
+        $q->execute([$code, $uid]);
+        $expected = (string)($q->fetchColumn() ?: '');
+        if ($expected === '' || !hash_equals($expected, $guestKey)) {
+            json_error('Not authorised for this call', 403);
+        }
+    } else {
+        require_host($row, $input);
+        $uid = (int)$row['host_uid'];
+    }
     $tokenTtl = (int)($config['token_ttl_seconds'] ?? 7200);
     $token = build_token(
         (string)$config['agora_app_id'],
         (string)$config['agora_app_certificate'],
         $row['room_id'],
-        (int)$row['host_uid'],
+        $uid,
         $tokenTtl
     );
     if ($token === '') {
         json_error('Failed to build Agora token', 500);
     }
-    json_ok(['code' => $code, 'uid' => (int)$row['host_uid'], 'token' => $token]);
+    json_ok(['code' => $code, 'uid' => $uid, 'token' => $token]);
 }
 
 function build_token(string $appId, string $cert, string $channel, int $uid, int $ttl): string
@@ -629,6 +656,8 @@ function cleanup_expired(PDO $pdo): void
     while ($r = $stmt->fetch(PDO::FETCH_ASSOC)) {
         mark_ended($pdo, $r['code']);
     }
+    $pdo->prepare("DELETE FROM invites WHERE status = 'ended' AND expires_at < ?")
+        ->execute([$now - INVITE_KEEP_SECONDS]);
 }
 
 function generate_code(): string

@@ -8,6 +8,8 @@
     <string name="notification_connecting">Connecting…</string>
     <string name="notification_live">Live</string>
     <string name="notification_guest_call">Guest call active — keep app running in background</string>
+    <string name="notification_music">Playing music</string>
+    <string name="notification_recording">Recording</string>
     <string name="notification_live_guest">Live · Guest call</string>
     <string name="action_connect">Connect</string>
     <string name="action_disconnect">Disconnect</string>

@@ -26,6 +26,11 @@ return [
     'create_window_seconds' => 600,
     'create_max_per_window' => 20,
 
-    // Optional shared secret the app must send as "appKey" on create ('' = off).
+    // Folder for the call database. Best set to a folder OUTSIDE the public web root, e.g.
+    // '/www/fczcaster-data' (must be writable by PHP). '' = the data/ folder next to api.php.
+    'data_dir' => '',
+
+    // Optional shared secret for "create" ('' = off). Leave it off: the current Android app does
+    // not send an appKey, so setting this blocks all invites from the app.
     'app_key' => '',
 ];

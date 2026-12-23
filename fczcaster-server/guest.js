@@ -16,6 +16,8 @@
   let meterTimer = null;
   let callStartedAt = 0;
   let removedByHost = false;
+  let rejoining = false;
+  let startMuted = false; // automatic rejoin of a guest who had muted their mic
 
   try {
     const saved = localStorage.getItem("fcz_guest_name");
@@ -199,6 +201,7 @@
       const data = await api("join", { code: code, name: guestName });
       client = AgoraRTC.createClient({ mode: "rtc", codec: "vp8" });
 
+      client.on("token-privilege-will-expire", renewToken);
       client.on("user-published", async function (user, mediaType) {
         try {
           await client.subscribe(user, mediaType);
@@ -228,9 +231,13 @@
         ANS: true,
         AGC: true,
       });
-      micMuted = false;
-      await micTrack.setMuted(false);
-      await client.publish([micTrack]);
+      micMuted = startMuted;
+      if (startMuted) {
+        await micTrack.setEnabled(false); // Unmute enables and publishes it
+      } else {
+        await micTrack.setMuted(false);
+        await client.publish([micTrack]);
+      }
       startKeepAliveAudio();
       startHeartbeat();
       await requestWakeLock();
@@ -261,11 +268,55 @@
     heartbeatTimer = setInterval(function () {
       api("heartbeat", { code: code, uid: myUid, guestKey: myGuestKey }).catch(function (err) {
         console.warn("heartbeat", err);
-        if (/removed you/i.test((err && err.message) || "")) {
+        const msg = (err && err.message) || "";
+        if (/removed you/i.test(msg)) {
           handleRemovedByHost();
+        } else if (/has ended/i.test(msg)) {
+          handleCallEnded();
+        } else if (/not in call/i.test(msg)) {
+          handleSlotLost();
         }
       });
     }, 8000);
+  }
+
+  /** Host ended the call: close the mic. The page used to keep saying "On air" for ever. */
+  async function handleCallEnded() {
+    if (!client) return;
+    myUid = null; // slot already gone on the server
+    await cleanup();
+    micMuted = false;
+    setMuteUi(false);
+    leaveBtn.disabled = true;
+    joinBtn.disabled = true;
+    setStatus("Call ended by the host", "");
+  }
+
+  /** The server freed our slot (phone slept for minutes) but the call is still on: join again. */
+  async function handleSlotLost() {
+    if (!client || rejoining) return;
+    rejoining = true;
+    startMuted = micMuted; // never open a mic the guest had muted
+    try {
+      setStatus("Reconnecting…", "wait");
+      myUid = null;
+      await cleanup();
+      await join();
+    } finally {
+      startMuted = false;
+      rejoining = false;
+    }
+  }
+
+  /** Agora tokens expire (2 h by default). Without this, guests dropped out of long shows. */
+  async function renewToken() {
+    if (!client || !myUid) return;
+    try {
+      const data = await api("renew", { code: code, uid: myUid, guestKey: myGuestKey });
+      if (client && data.token) await client.renewToken(data.token);
+    } catch (e) {
+      console.warn("renew token", e);
+    }
   }
 
   /** Host pressed Remove for this guest in FCZcaster. */
@@ -407,7 +458,7 @@
   document.addEventListener("visibilitychange", function () {
     if (document.visibilityState === "visible") {
       resumeCallAudio();
-      requestWakeLock();
+      if (client) requestWakeLock();
     } else if (client) {
       // Best-effort: keep silent audio running while the tab is hidden.
       startKeepAliveAudio();
@@ -428,6 +479,15 @@
     setMuteUi(false);
     setStatus("Ready", "wait");
   }
+
+  // Closing the tab frees the slot at once instead of after the stale timeout.
+  window.addEventListener("pagehide", function (ev) {
+    if (ev.persisted || !code || !myUid || !navigator.sendBeacon) return;
+    navigator.sendBeacon(
+      apiUrl,
+      JSON.stringify({ action: "leave", code: code, uid: myUid, guestKey: myGuestKey })
+    );
+  });
 
   window.addEventListener("beforeunload", function () {
     if (micTrack) {

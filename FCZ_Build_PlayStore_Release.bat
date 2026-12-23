@@ -6,11 +6,13 @@ set "LOG=%~dp0release_build_log.txt"
 echo FCZCaster release build started %date% %time% > "%LOG%"
 
 set "ROOT=%~dp0"
-if exist "D:\PROJECTS\FCZcaster\FCZ_MobileAPP\FCZ_Build_Install.bat" set "ROOT=D:\PROJECTS\FCZcaster\FCZ_MobileAPP\"
+rem      Only for the copy under C:\Muazam\PROJECTS. Any other folder builds itself.
+if /i "%CD:~0,18%"=="C:\Muazam\PROJECTS" if exist "D:\PROJECTS\FCZcaster\FCZ_MobileAPP\FCZ_Build_Install.bat" set "ROOT=D:\PROJECTS\FCZcaster\FCZ_MobileAPP\"
 cd /d "%ROOT%"
 echo Building in %ROOT%>> "%LOG%"
 
 if not defined JAVA_HOME if exist "%ProgramFiles%\Android\Android Studio\jbr\bin\java.exe" set "JAVA_HOME=%ProgramFiles%\Android\Android Studio\jbr"
+if not defined ANDROID_HOME if exist "%LOCALAPPDATA%\Android\Sdk" set "ANDROID_HOME=%LOCALAPPDATA%\Android\Sdk"
 
 if not exist "keystore.properties" (
   echo RELEASE_RESULT=NO_KEYSTORE>> "%LOG%"
@@ -41,14 +43,14 @@ if errorlevel 1 (
 set "AAB="
 for /r "app\build\outputs\bundle\release" %%f in (*.aab) do set "AAB=%%f"
 if not exist "releases" mkdir "releases"
-if defined AAB copy /y "%AAB%" "releases\FCZcaster-2.0.1-release.aab" >nul
+if defined AAB copy /y "%AAB%" "releases\FCZcaster-2.0.2-release.aab" >nul
 echo AAB=%AAB%>> "%LOG%"
 echo RELEASE_RESULT=OK>> "%LOG%"
 
 rem ---- Signed release APK: share it directly, and it is installed on the phone for a final check ----
 set "APK="
 for /r "app\build\outputs\apk\release" %%f in (*.apk) do set "APK=%%f"
-if defined APK copy /y "%APK%" "releases\FCZcaster-2.0.1.apk" >nul
+if defined APK copy /y "%APK%" "releases\FCZcaster-2.0.2.apk" >nul
 set "ADB=%LOCALAPPDATA%\Android\Sdk\platform-tools\adb.exe"
 if not exist "%ADB%" set "ADB=adb"
 echo.
@@ -66,7 +68,7 @@ if errorlevel 1 (
 )
 echo.
 echo Done!
-echo   Google Play:  %ROOT%releases\FCZcaster-2.0.1-release.aab
-echo   Share / APK:  %ROOT%releases\FCZcaster-2.0.1.apk
+echo   Google Play:  %ROOT%releases\FCZcaster-2.0.2-release.aab
+echo   Share / APK:  %ROOT%releases\FCZcaster-2.0.2.apk
 explorer "%ROOT%releases"
 pause

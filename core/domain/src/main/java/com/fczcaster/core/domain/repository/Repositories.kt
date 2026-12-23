@@ -33,6 +33,13 @@ interface MusicRepository {
     val libraryState: StateFlow<MusicLibraryState>
     val playbackState: StateFlow<PlaybackState>
     suspend fun scanStorage(folderUri: String)
+    /**
+     * Quiet check for songs that appeared since the last look (e.g. downloaded during a show).
+     * Never touches playback. Returns the titles it added.
+     */
+    suspend fun findNewSongs(): List<String>
+    /** Add single songs chosen in the system file picker. */
+    suspend fun addSongs(uris: List<String>): com.fczcaster.core.model.AddSongsResult
     suspend fun setQueue(tracks: List<Track>, startIndex: Int = 0)
     suspend fun playTrack(track: Track)
     /** Play tracks in the given display order, starting at [startIndex] (or [startTrack]). */

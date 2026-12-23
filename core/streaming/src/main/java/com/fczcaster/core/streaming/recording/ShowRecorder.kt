@@ -49,7 +49,7 @@ class ShowRecorder {
     private val active = AtomicBoolean(false)
     private val dropped = AtomicLong(0)
 
-    private var thread: Thread? = null
+    @Volatile private var thread: Thread? = null
     private var sink: OutputStream? = null
     private var rawOutput: OutputStream? = null
     private var outputPath: String? = null
@@ -90,7 +90,9 @@ class ShowRecorder {
         dropped.set(0)
         while (true) { freeFrames.offer(readyFrames.poll() ?: break) }
         active.set(true)
-        thread = Thread(::writerLoop, "FCZ-Recorder").apply { start() }
+        val writer = Thread(::writerLoop, "FCZ-Recorder")
+        thread = writer
+        writer.start()
         AppLogger.i(TAG, "Recording $format ${sampleRate}Hz/${channels}ch -> $displayPath")
     }
 
@@ -119,19 +121,18 @@ class ShowRecorder {
     private fun writerLoop() {
         Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND + Process.THREAD_PRIORITY_MORE_FAVORABLE)
         val out = sink ?: return
-        val aac = if (format == RecordingFormat.AAC_ADTS) {
-            AacEncoder().apply {
-                configure(
-                    SampleRate.fromHz(sampleRateHz),
-                    if (channelCount == 1) AudioChannels.MONO else AudioChannels.STEREO,
-                    bitrate,
-                    AudioEncoderType.AAC
-                )
-            }
-        } else null
+        val aac = if (format == RecordingFormat.AAC_ADTS) AacEncoder() else null
         var byteScratch = ByteArray(0)
         var lastHeaderPatch = System.currentTimeMillis()
         try {
+            // Inside the try: a phone without a free AAC encoder must fail the recording, not
+            // crash the app in the middle of a show.
+            aac?.configure(
+                SampleRate.fromHz(sampleRateHz),
+                if (channelCount == 1) AudioChannels.MONO else AudioChannels.STEREO,
+                bitrate,
+                AudioEncoderType.AAC
+            )
             if (format == RecordingFormat.WAV) out.write(wavHeader(UNKNOWN_SIZE, UNKNOWN_SIZE))
             // Keep draining after stop until the queue is empty, so the tail is not lost.
             while (active.get() || readyFrames.isNotEmpty()) {
@@ -165,6 +166,8 @@ class ShowRecorder {
         } catch (e: Exception) {
             AppLogger.e(TAG, "Recorder write failed", e)
         } finally {
+            // Storage full / card removed: report "not recording" instead of a dead REC light.
+            if (thread === Thread.currentThread()) active.set(false)
             aac?.release()
             runCatching { out.flush() }
             runCatching { out.close() }

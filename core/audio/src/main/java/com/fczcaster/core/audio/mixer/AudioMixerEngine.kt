@@ -460,7 +460,7 @@ class AudioMixerEngine(
         masterMeter.reset()
         micGain.reset(0f)
         guestGain.reset(0f)
-        musicGain.reset(levelsRef.get().musicVolume)
+        musicGain.reset(levelsRef.get().let { if (it.musicMuted) 0f else it.musicVolume })
         masterGain.reset(levelsRef.get().masterVolume)
         duckGain.reset(1f)
         duckVoiceActive = false
