@@ -143,6 +143,9 @@
     }
     .name::placeholder { color: #6d7380; letter-spacing: 0.04em; }
     .name:focus { border-color: rgba(255, 120, 190, 0.7); background: rgba(255,255,255,0.09); }
+    .name.need { border-color: var(--red); background: rgba(255, 59, 78, 0.12); animation: need 0.35s ease; }
+    @keyframes need { 25% { transform: translateX(-7px); } 50% { transform: translateX(6px); } 75% { transform: translateX(-3px); } }
+    body.noname .orb { opacity: 0.55; }
     body.incall .name { display: none; }
 
     .controls { display: none; justify-content: center; gap: 34px; }
@@ -173,7 +176,7 @@
       .title { font-size: 40px; }
     }
     @media (prefers-reduced-motion: reduce) {
-      .aurora i, .ring { animation: none !important; }
+      .aurora i, .ring, .name.need { animation: none !important; }
     }
   </style>
 </head>
@@ -211,7 +214,7 @@
 
     <section class="dock">
       <label class="sr" for="nameInput">Your name</label>
-      <input class="name" id="nameInput" type="text" maxlength="32" autocomplete="name" placeholder="Your name" />
+      <input class="name" id="nameInput" type="text" maxlength="32" autocomplete="name" enterkeyhint="go" required aria-required="true" placeholder="Enter your name" />
       <div class="controls">
         <div class="ctl">
           <button id="muteBtn" type="button" aria-label="Mute">
@@ -231,6 +234,6 @@
   </main>
 
   <script src="https://download.agora.io/sdk/release/AgoraRTC_N.js"></script>
-  <script src="guest.js?v=20261223a"></script>
+  <script src="guest.js?v=20261224a"></script>
 </body>
 </html>

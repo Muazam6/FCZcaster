@@ -8,6 +8,7 @@ import com.fczcaster.core.model.Bitrate
 import com.fczcaster.core.model.RecordingFormat
 import com.fczcaster.core.model.SampleRate
 import com.fczcaster.core.streaming.encoder.AacEncoder
+import com.fczcaster.core.streaming.encoder.RecordingMp3Encoder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.BufferedOutputStream
@@ -32,10 +33,10 @@ import java.util.concurrent.atomic.AtomicLong
  *
  * Now:
  *  - it keeps recording through network drops (needs AudioMixerEngine.setRecordingLive(true))
- *  - AAC_ADTS (default) uses its own MediaCodec instance. ADTS is self-framing, so a recording
+ *  - MP3 (default) uses [RecordingMp3Encoder], which shares nothing with the live stream. Never
+ *    use LAME here: it has one encoder per process, so the recording would silence the stream
+ *  - AAC_ADTS uses its own MediaCodec instance. ADTS is self-framing, so a recording
  *    cut short by a crash or battery death still plays to the last second (no header to fix).
- *    A second MediaCodec is independent; a second LAME instance is not (see the original
- *    comment about LAME conflicts), which is why MP3 is not offered here
  *  - WAV writes a streaming header and patches the sizes every 10 s and on stop when the output
  *    is seekable (FileOutputStream / "rw" ParcelFileDescriptor)
  *  - the recorder has its own thread and a fixed frame pool; disk stalls drop the oldest frames,
@@ -53,7 +54,7 @@ class ShowRecorder {
     private var sink: OutputStream? = null
     private var rawOutput: OutputStream? = null
     private var outputPath: String? = null
-    private var format = RecordingFormat.AAC_ADTS
+    private var format = RecordingFormat.MP3
     private var sampleRateHz = 44100
     private var channelCount = 2
     private var bitrate = Bitrate.KBPS_128
@@ -67,8 +68,17 @@ class ShowRecorder {
     }
 
     /** File extension and MIME type the caller should use when creating the output document. */
-    fun fileExtension(format: RecordingFormat): String = if (format == RecordingFormat.WAV) "wav" else "aac"
-    fun mimeType(format: RecordingFormat): String = if (format == RecordingFormat.WAV) "audio/wav" else "audio/aac"
+    fun fileExtension(format: RecordingFormat): String = when (format) {
+        RecordingFormat.MP3 -> "mp3"
+        RecordingFormat.AAC_ADTS -> "aac"
+        RecordingFormat.WAV -> "wav"
+    }
+
+    fun mimeType(format: RecordingFormat): String = when (format) {
+        RecordingFormat.MP3 -> "audio/mpeg"
+        RecordingFormat.AAC_ADTS -> "audio/aac"
+        RecordingFormat.WAV -> "audio/wav"
+    }
 
     fun start(
         output: OutputStream,
@@ -122,6 +132,7 @@ class ShowRecorder {
         Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND + Process.THREAD_PRIORITY_MORE_FAVORABLE)
         val out = sink ?: return
         val aac = if (format == RecordingFormat.AAC_ADTS) AacEncoder() else null
+        var mp3: RecordingMp3Encoder? = null
         var byteScratch = ByteArray(0)
         var lastHeaderPatch = System.currentTimeMillis()
         try {
@@ -133,12 +144,20 @@ class ShowRecorder {
                 bitrate,
                 AudioEncoderType.AAC
             )
+            if (format == RecordingFormat.MP3) {
+                val least = if (channelCount == 1) MP3_MIN_MONO_KBPS else MP3_MIN_STEREO_KBPS
+                mp3 = RecordingMp3Encoder(sampleRateHz, channelCount, maxOf(bitrate.kbps, least))
+            }
             if (format == RecordingFormat.WAV) out.write(wavHeader(UNKNOWN_SIZE, UNKNOWN_SIZE))
             // Keep draining after stop until the queue is empty, so the tail is not lost.
             while (active.get() || readyFrames.isNotEmpty()) {
                 val frame = readyFrames.poll(100, TimeUnit.MILLISECONDS) ?: continue
                 try {
-                    if (aac != null) {
+                    val mp3Encoder = mp3
+                    if (mp3Encoder != null) {
+                        val encoded = mp3Encoder.encode(frame.data, frame.length)
+                        if (encoded.isNotEmpty()) out.write(encoded)
+                    } else if (aac != null) {
                         val encoded = aac.encode(frame.data, frame.length)
                         if (encoded.isNotEmpty()) out.write(encoded)
                     } else {
@@ -161,6 +180,7 @@ class ShowRecorder {
                     lastHeaderPatch = System.currentTimeMillis()
                 }
             }
+            mp3?.let { out.write(it.finish()) }
             out.flush()
             if (format == RecordingFormat.WAV) patchWavHeader()
         } catch (e: Exception) {
@@ -200,6 +220,8 @@ class ShowRecorder {
 
     companion object {
         private const val TAG = "ShowRecorder"
+        private const val MP3_MIN_STEREO_KBPS = 192
+        private const val MP3_MIN_MONO_KBPS = 128
         /** 2.5 s of 20 ms frames: absorbs SD-card / FUSE stalls. */
         private const val POOL_FRAMES = 128
         private const val HEADER_PATCH_MS = 10_000L

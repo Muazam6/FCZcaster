@@ -20,6 +20,8 @@ enum class AudioEncoderType {
 enum class IcecastProtocol { AUTO, PUT, SOURCE }
 
 enum class RecordingFormat {
+    /** Own MP3 encoder, 192 kbps or more. ~1.4 MB/min; plays everywhere; crash-safe. */
+    MP3,
     /** ADTS AAC from an independent MediaCodec. ~1 MB/min at 128 kbps; crash-safe (self-framing). */
     AAC_ADTS,
     /** 16-bit PCM WAV, lossless. ~10 MB/min at 44.1 kHz stereo. */
@@ -83,7 +85,7 @@ data class StreamConfig(
     val sendTrackMetadata: Boolean = true,
     val showRecordingEnabled: Boolean = false,
     val showRecordingFolderUri: String = "",
-    val recordingFormat: RecordingFormat = RecordingFormat.AAC_ADTS
+    val recordingFormat: RecordingFormat = RecordingFormat.MP3
 ) {
     /** Normalize host/mount/credentials so Connect is less sensitive to copy-paste noise. */
     fun sanitized(): StreamConfig {
@@ -125,6 +127,17 @@ data class StreamConfig(
         other == null || other.sampleRate != sampleRate || other.channels != channels
 }
 
+/** What happened to the song title we sent to the server. */
+enum class SongTitleState {
+    IDLE,
+    SENDING,
+    /** The server's own status page shows it. */
+    SHOWN,
+    /** Accepted, but the server has no page to double-check. */
+    SENT,
+    REFUSED
+}
+
 data class StreamStatus(
     val connectionStatus: ConnectionStatus = ConnectionStatus.OFFLINE,
     val uptimeMillis: Long = 0L,
@@ -137,5 +150,6 @@ data class StreamStatus(
     val bufferHealthPercent: Int = 100,
     /** PCM frames (20 ms each) dropped because the network could not keep up. */
     val droppedFrames: Long = 0L,
-    val reconnectCount: Int = 0
+    val reconnectCount: Int = 0,
+    val songTitle: SongTitleState = SongTitleState.IDLE
 )

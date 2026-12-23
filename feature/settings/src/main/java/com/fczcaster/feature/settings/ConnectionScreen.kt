@@ -20,14 +20,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.ErrorOutline
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -42,7 +34,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -58,11 +49,16 @@ import com.fczcaster.feature.dashboard.components.FczButton
 import com.fczcaster.feature.dashboard.components.FczButtonStyle
 import com.fczcaster.feature.dashboard.components.FczField
 import com.fczcaster.feature.dashboard.components.FczIconButton
+import com.fczcaster.feature.dashboard.components.FczIcons
 import com.fczcaster.feature.dashboard.components.FczSegmented
 import com.fczcaster.feature.dashboard.components.FczSwitch
 import com.fczcaster.feature.dashboard.components.FczType
 import com.fczcaster.feature.dashboard.components.LocalFcz
 import com.fczcaster.feature.dashboard.components.fczColorsForTheme
+import com.fczcaster.feature.dashboard.components.fczDisplaySurface
+import com.fczcaster.feature.dashboard.components.fczEnter
+import com.fczcaster.feature.dashboard.components.fczPress
+import com.fczcaster.feature.dashboard.components.fczSurface
 
 /** SETUP › Broadcast server — saved server profiles + connection fields + guest call server. */
 @Composable
@@ -94,14 +90,14 @@ fun ConnectionScreen(
         val ic = streamConfig.serverType == ServerType.ICECAST
         val editable = !locked
 
-        Column(modifier.fillMaxSize().background(c.bg)) {
+        Column(modifier.fillMaxSize()) {
             Column(
-                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 FczBackBar("Broadcast server", onBack) {
                     Box {
-                        FczIconButton(Icons.Default.MoreVert, "Server options", { menu = true })
+                        FczIconButton(FczIcons.More, "Server options", { menu = true })
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                             DropdownMenuItem(text = { Text("New server") }, enabled = editable,
                                 onClick = { menu = false; onAddProfile() })
@@ -118,33 +114,31 @@ fun ConnectionScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Icon(Icons.Default.Lock, null, tint = c.redText, modifier = Modifier.size(18.dp))
-                        Text("On air — server settings are locked. End the show to edit them.",
+                        Icon(FczIcons.Lock, null, tint = c.redText, modifier = Modifier.size(18.dp))
+                        Text("You are on air, so these are locked. End the show to edit them.",
                             style = FczType.body(13.sp, FontWeight.Medium), color = c.redText)
                     }
                 }
 
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     profiles.forEach { p ->
                         ProfileCard(p, p.id == activeProfileId, enabled = editable || p.id == activeProfileId) { onSelectProfile(p.id) }
                     }
                     Column(
-                        Modifier.size(72.dp).clip(RoundedCornerShape(14.dp))
-                            .border(1.5.dp, c.keyBorder, RoundedCornerShape(16.dp))
-                            .clickable(enabled = editable, role = Role.Button, onClick = onAddProfile)
+                        Modifier.fczEnter().fczPress(onAddProfile, enabled = editable).size(74.dp).clip(RoundedCornerShape(16.dp)).background(c.track)
                             .semantics { contentDescription = "Add server profile" },
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically)
+                        verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically)
                     ) {
-                        Icon(Icons.Default.Add, null, tint = c.ink, modifier = Modifier.size(22.dp))
-                        Text("NEW", style = FczType.label(12.sp, 1.sp), color = c.ink)
+                        Icon(FczIcons.Plus, null, tint = c.ink, modifier = Modifier.size(22.dp))
+                        Text("New", style = FczType.body(13.sp, FontWeight.Bold), color = c.ink)
                     }
                 }
 
                 FczField("Profile name", name, { name = it }, Modifier.fillMaxWidth(), enabled = editable, placeholder = "e.g. FCZ Main")
 
                 FczSegmented(
-                    options = listOf(ServerType.ICECAST to "Icecast", ServerType.SHOUTCAST to "Shoutcast"),
+                    options = listOf(ServerType.ICECAST to "Icecast", ServerType.SHOUTCAST to "SHOUTcast"),
                     selected = streamConfig.serverType,
                     onSelect = { t ->
                         val port = if (t == ServerType.SHOUTCAST && streamConfig.port == 8000) 8010 else streamConfig.port
@@ -188,8 +182,8 @@ fun ConnectionScreen(
                             Box(Modifier.size(28.dp).clickable { showPassword = !showPassword }
                                 .semantics { contentDescription = if (showPassword) "Hide password" else "Show password" },
                                 contentAlignment = Alignment.Center) {
-                                Icon(if (showPassword) Icons.Default.VisibilityOff else Icons.Default.Visibility, null,
-                                    tint = c.faint, modifier = Modifier.size(18.dp))
+                                Icon(if (showPassword) FczIcons.EyeOff else FczIcons.Eye, null,
+                                    tint = c.soft, modifier = Modifier.size(18.dp))
                             }
                         }
                     )
@@ -200,10 +194,10 @@ fun ConnectionScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         FczSwitch(streamConfig.useTls, { onConfigChange(streamConfig.copy(useTls = it)) }, enabled = editable,
                             contentDescription = "Use TLS")
-                        Text("TLS", style = FczType.label(14.sp, 1.sp), color = c.ink)
+                        Text("TLS", style = FczType.body(14.sp, FontWeight.Bold), color = c.ink)
                         Spacer(Modifier.weight(1f))
                         FczSegmented(
-                            options = IcecastProtocol.entries.map { it to it.name },
+                            options = IcecastProtocol.entries.map { it to it.name.lowercase().replaceFirstChar { ch -> ch.uppercase() } },
                             selected = streamConfig.icecastProtocol,
                             onSelect = { onConfigChange(streamConfig.copy(icecastProtocol = it)) },
                             modifier = Modifier.width(196.dp),
@@ -217,9 +211,9 @@ fun ConnectionScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         FczSwitch(streamConfig.shoutcastPublic, { onConfigChange(streamConfig.copy(shoutcastPublic = it)) },
                             enabled = editable, contentDescription = "List publicly")
-                        Text("LIST PUBLICLY", style = FczType.label(14.sp, 1.sp), color = c.ink)
+                        Text("List publicly", style = FczType.body(14.sp, FontWeight.Bold), color = c.ink)
                         Spacer(Modifier.weight(1f))
-                        Text("SHOUTcast v2 · DJ auth", style = FczType.num(10.sp), color = c.muted)
+                        Text("SHOUTcast v2 with DJ login", style = FczType.body(12.sp), color = c.soft)
                     }
                 }
 
@@ -234,10 +228,10 @@ fun ConnectionScreen(
                     ) {
                         when {
                             testRunning -> CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = c.ink)
-                            bad -> Icon(Icons.Default.ErrorOutline, null, tint = c.redText, modifier = Modifier.size(18.dp))
-                            else -> Icon(Icons.Default.Check, null, tint = c.greenText, modifier = Modifier.size(18.dp))
+                            bad -> Icon(FczIcons.Alert, null, tint = c.redText, modifier = Modifier.size(18.dp))
+                            else -> Icon(FczIcons.Check, null, tint = c.greenText, modifier = Modifier.size(18.dp))
                         }
-                        Text(testMessage ?: "Testing…", style = FczType.num(11.sp),
+                        Text(testMessage ?: "Testing…", style = FczType.body(13.sp, FontWeight.SemiBold),
                             color = if (bad) c.redText else if (ok) c.greenText else c.ink)
                     }
                 }
@@ -253,13 +247,12 @@ fun ConnectionScreen(
             }
 
             Row(
-                Modifier.fillMaxWidth().background(c.navBg).navigationBarsPadding()
-                    .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp),
+                Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                FczButton("Test", onTestConnection, Modifier.weight(1f), style = FczButtonStyle.OUTLINE, height = 50.dp,
-                    fontSize = 16.sp, enabled = !testRunning && editable)
-                FczButton("Save profile", { onSaveProfile(name) }, Modifier.weight(2f), height = 50.dp, fontSize = 16.sp,
+                FczButton("Test", onTestConnection, Modifier.weight(1f), style = FczButtonStyle.OUTLINE, height = 42.dp,
+                    fontSize = 14.5.sp, enabled = !testRunning && editable)
+                FczButton("Save profile", { onSaveProfile(name) }, Modifier.weight(2f), height = 42.dp, fontSize = 14.5.sp,
                     enabled = editable)
             }
         }
@@ -269,20 +262,18 @@ fun ConnectionScreen(
 @Composable
 private fun ProfileCard(p: ServerProfile, active: Boolean, enabled: Boolean, onClick: () -> Unit) {
     val c = LocalFcz.current
-    val shape = RoundedCornerShape(16.dp)
     Column(
         Modifier
+            .fczEnter()
+            .fczPress(onClick, enabled = enabled)
             .width(152.dp)
-            .height(72.dp)
-            .clip(shape)
-            .background(if (active) c.display else c.card)
-            .border(1.dp, if (active) c.display else c.cardBorder, shape)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(12.dp),
+            .height(74.dp)
+            .then(if (active) Modifier.fczDisplaySurface(c, 16.dp) else Modifier.fczSurface(c, 16.dp))
+            .padding(horizontal = 12.dp, vertical = 9.dp),
         verticalArrangement = Arrangement.SpaceBetween
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(if (p.serverType == ServerType.ICECAST) "ICECAST" else "SHOUTCAST", style = FczType.label(11.sp, 1.2.sp),
+            Text(if (p.serverType == ServerType.ICECAST) "Icecast" else "SHOUTcast", style = FczType.body(12.sp, FontWeight.SemiBold),
                 color = if (active) c.displayCyan else c.muted, modifier = Modifier.weight(1f))
             if (active) Box(Modifier.size(8.dp).clip(CircleShape).background(c.green))
         }
@@ -290,7 +281,7 @@ private fun ProfileCard(p: ServerProfile, active: Boolean, enabled: Boolean, onC
             overflow = TextOverflow.Ellipsis)
         Text(
             if (p.serverType == ServerType.ICECAST) ":${p.port}${p.mountPoint}" else ":${p.port} · SID ${p.shoutcastStreamId}",
-            style = FczType.num(10.sp), color = if (active) c.displayDim else c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis
+            style = FczType.num(12.sp), color = if (active) c.displayDim else c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis
         )
     }
 }

@@ -39,7 +39,7 @@ echo BUILD_RESULT=OK>> "%LOG%"
 set "APK="
 for /r "app\build\outputs\apk\debug" %%f in (*.apk) do set "APK=%%f"
 echo APK=%APK%>> "%LOG%"
-if defined APK copy /y "%APK%" "%ROOT%..\FCZCaster-2.0.2-debug.apk" >nul
+if defined APK copy /y "%APK%" "%ROOT%..\FCZCaster-2.2.0-debug.apk" >nul
 
 echo.
 echo [2/3] Installing on your phone...
@@ -52,7 +52,7 @@ if errorlevel 1 (
   echo.
   echo Install failed. Check the phone: USB debugging ON, accept the "Allow USB debugging" prompt,
   echo and on Xiaomi/Redmi also turn on "Install via USB". The APK was copied to:
-  echo   %ROOT%..\FCZCaster-2.0.2-debug.apk
+  echo   %ROOT%..\FCZCaster-2.2.0-debug.apk
   pause
   exit /b 2
 )

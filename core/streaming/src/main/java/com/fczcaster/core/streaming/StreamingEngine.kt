@@ -125,6 +125,13 @@ class StreamingEngine @Inject constructor() {
         }
     }
 
+    /** Port the live audio connection uses (0 = none). */
+    fun sourcePort(): Int = client.port()
+
+    fun setSongTitleState(state: com.fczcaster.core.model.SongTitleState) {
+        _streamStatus.update { it.copy(songTitle = state) }
+    }
+
     /** Deprecated path: tee of encoded bytes. Prefer ShowRecorder fed from the mixer (independent of network). */
     fun setEncodedTap(tap: ((ByteArray) -> Unit)?) {
         encodedTap = tap

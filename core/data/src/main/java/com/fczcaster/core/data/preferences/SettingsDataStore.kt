@@ -13,6 +13,7 @@ import com.fczcaster.core.model.AudioChannels
 import com.fczcaster.core.model.AudioEncoderType
 import com.fczcaster.core.model.Bitrate
 import com.fczcaster.core.model.IcecastProtocol
+import com.fczcaster.core.model.LightTint
 import com.fczcaster.core.model.MicSourceMode
 import com.fczcaster.core.model.RecordingFormat
 import com.fczcaster.core.model.MicSettings
@@ -55,9 +56,14 @@ class SettingsDataStore @Inject constructor(
     val settings: Flow<AppSettings> = context.dataStore.data.map { prefs ->
         val schema = prefs[PreferencesKeys.SETTINGS_SCHEMA] ?: 1
         AppSettings(
-            // New installs open in the dark studio theme; saved choices are respected.
-            themeMode = enumOr(prefs[PreferencesKeys.THEME_MODE], ThemeMode.DARK),
-            accentColor = enumOr(prefs[PreferencesKeys.ACCENT_COLOR], AccentColor.TEAL),
+            // Schema 4: the new look opens once in Ice blue for everyone (older versions saved the dark
+            // theme without asking). Anything chosen after that is kept.
+            themeMode = if (schema < 4) ThemeMode.LIGHT else enumOr(prefs[PreferencesKeys.THEME_MODE], ThemeMode.LIGHT),
+            // Schema 3: the accent now colours every main button. Teal was the untouched old default.
+            accentColor = enumOr(prefs[PreferencesKeys.ACCENT_COLOR], AccentColor.OCEAN)
+                .let { if (schema < 3 && it == AccentColor.TEAL) AccentColor.OCEAN else it },
+            lightTint = enumOr(prefs[PreferencesKeys.LIGHT_TINT], LightTint.ICE),
+            animations = prefs[PreferencesKeys.ANIMATIONS] ?: true,
             streamConfig = StreamConfig(
                 serverType = enumOr(prefs[PreferencesKeys.SERVER_TYPE], ServerType.ICECAST),
                 host = prefs[PreferencesKeys.HOST] ?: "",
@@ -82,7 +88,9 @@ class SettingsDataStore @Inject constructor(
                 useTls = prefs[PreferencesKeys.USE_TLS] ?: false,
                 icecastProtocol = enumOr(prefs[PreferencesKeys.ICECAST_PROTOCOL], IcecastProtocol.AUTO),
                 sendTrackMetadata = prefs[PreferencesKeys.SEND_TRACK_METADATA] ?: true,
-                recordingFormat = enumOr(prefs[PreferencesKeys.RECORDING_FORMAT], RecordingFormat.AAC_ADTS),
+                // Schema 5: MP3 recording arrived. AAC was the untouched old default; WAV was a choice.
+                recordingFormat = enumOr(prefs[PreferencesKeys.RECORDING_FORMAT], RecordingFormat.MP3)
+                    .let { if (schema < 5 && it == RecordingFormat.AAC_ADTS) RecordingFormat.MP3 else it },
                 showRecordingEnabled = prefs[PreferencesKeys.SHOW_RECORDING_ENABLED] ?: false,
                 showRecordingFolderUri = prefs[PreferencesKeys.SHOW_RECORDING_FOLDER_URI] ?: ""
             ),
@@ -127,7 +135,7 @@ class SettingsDataStore @Inject constructor(
             presenterPhotoPath = prefs[PreferencesKeys.PRESENTER_PHOTO_PATH].orEmpty()
         ).also { loaded ->
             // Keep sync cache in lockstep so the next cold start paints the right theme first.
-            ThemeAppearanceCache.write(context, loaded.themeMode, loaded.accentColor)
+            ThemeAppearanceCache.write(context, loaded.themeMode, loaded.accentColor, loaded.lightTint)
         }
     }
 
@@ -140,10 +148,12 @@ class SettingsDataStore @Inject constructor(
     }
 
     private suspend fun write(settings: AppSettings) {
-        ThemeAppearanceCache.write(context, settings.themeMode, settings.accentColor)
+        ThemeAppearanceCache.write(context, settings.themeMode, settings.accentColor, settings.lightTint)
         context.dataStore.edit { prefs ->
             prefs[PreferencesKeys.THEME_MODE] = settings.themeMode.name
             prefs[PreferencesKeys.ACCENT_COLOR] = settings.accentColor.name
+            prefs[PreferencesKeys.LIGHT_TINT] = settings.lightTint.name
+            prefs[PreferencesKeys.ANIMATIONS] = settings.animations
             prefs[PreferencesKeys.SERVER_TYPE] = settings.streamConfig.serverType.name
             prefs[PreferencesKeys.HOST] = settings.streamConfig.host
             prefs[PreferencesKeys.PORT] = settings.streamConfig.port
@@ -281,6 +291,6 @@ class SettingsDataStore @Inject constructor(
         raw?.let { name -> enumValues<T>().firstOrNull { it.name == name } } ?: default
 
     private companion object {
-        const val CURRENT_SCHEMA = 2
+        const val CURRENT_SCHEMA = 5
     }
 }

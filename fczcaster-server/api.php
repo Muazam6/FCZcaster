@@ -289,6 +289,10 @@ function handle_join(PDO $pdo, array $config, array $input): void
     } else {
         $guestName = substr($guestName, 0, 32);
     }
+    // The host must always see who is calling: at least one letter or number, in any language.
+    if (!preg_match('/[\p{L}\p{N}]/u', $guestName)) {
+        json_error('Enter your name to join', 400);
+    }
 
     $maxGuests = max_guests($config);
     $tokenTtl = (int)($config['token_ttl_seconds'] ?? 7200);

@@ -177,6 +177,12 @@ object ConsoleType {
         Font(R.font.barlow_condensed_semibold, FontWeight.SemiBold),
         Font(R.font.barlow_condensed_bold, FontWeight.Bold)
     )
+    val Text = FontFamily(
+        Font(R.font.barlow_regular, FontWeight.Normal),
+        Font(R.font.barlow_medium, FontWeight.Medium),
+        Font(R.font.barlow_semibold, FontWeight.SemiBold),
+        Font(R.font.barlow_bold, FontWeight.Bold)
+    )
     val Mono = FontFamily(
         Font(R.font.jetbrains_mono_regular, FontWeight.Normal),
         Font(R.font.jetbrains_mono_medium, FontWeight.Medium)

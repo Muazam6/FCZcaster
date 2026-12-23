@@ -1,0 +1,75 @@
+FCZcaster - Google Play listing (version 2.2.0)
+
+APP NAME (30 max)
+FCZcaster: Radio Broadcaster
+
+SHORT DESCRIPTION (80 max)
+Broadcast live radio to Icecast & SHOUTcast. Mic, music mixer, guests, recording
+
+FULL DESCRIPTION (4000 max)
+Broadcast your own live radio show from your phone. FCZcaster sends your voice and music to your Icecast or SHOUTcast server, so listeners anywhere can tune in.
+
+Made for DJs, RJs, online radio stations and anyone who hosts a live show.
+
+GO LIVE IN ONE TAP
+- One big GO LIVE button, with a clear on-air sign and show clock
+- Works with Icecast and SHOUTcast v2 servers
+- MP3 or AAC audio, from 64 to 320 kbps
+- Save several radio servers and switch between them
+- Reconnects by itself if your internet drops
+
+RADIO MIXER IN YOUR POCKET
+- Separate faders for microphone, music, guests and master
+- Music gets quieter by itself while you talk
+- Limiter to keep loud moments from distorting
+- Live sound graphics that move with your show
+
+PLAY YOUR MUSIC ON AIR
+- Add songs from your phone, even during a broadcast
+- Make playlists, drag to reorder, repeat and shuffle
+- Swipe through covers in the full player
+- Song names are sent to your radio server for your listeners
+
+BRING GUESTS ON AIR
+- Share a link and guests join from their browser, no app needed
+- Talk with up to five guests in one live call
+- Mute or remove any guest at any time
+
+RECORD YOUR SHOW
+- Save every broadcast on your phone as MP3, AAC or WAV
+- Share it later as a podcast or a replay
+
+MADE TO LOOK GOOD
+- Four colour themes: Ice blue, Sand, Lilac and Slate
+- 3D pages and smooth animations, which you can turn off to save battery
+
+HOW TO START
+1. Add your Icecast or SHOUTcast server details in Setup and tap Test
+2. Add your music in the Library
+3. Tap GO LIVE
+
+You need an Icecast or SHOUTcast server, from a radio hosting company or your own. FCZcaster is for broadcasting; it is not an app for listening to radio stations. You are responsible for having the rights to the music you broadcast.
+
+Questions or ideas? Write to us at the support email on this page.
+
+WHAT'S NEW (500 max) - goes in the release, not on the listing page
+- New look with 3D animations and four colour themes
+- Sound ring and live graphics that move with your show
+- Full player: swipe the covers to change song
+- New Mixer, with show recording one tap away
+- Shows now record in MP3
+- Song names reach many more radio servers
+- Guests enter their name before joining a call
+- New FCZ headset icon
+- New help page with fixes for common problems
+
+CATEGORY AND TAGS (Grow users > Store presence > Store settings)
+Category: Music & Audio
+Tags: pick only those that truly fit, for example radio or music mixing
+
+GRAPHICS IN THIS FOLDER
+- icon_512.png            App icon, 512 x 512
+- feature_graphic.png     Banner, 1024 x 500
+- screenshots             Phone, 8 pictures
+- tablet_7inch            7-inch tablet, 8 pictures
+- tablet_10inch           10-inch tablet, 8 pictures

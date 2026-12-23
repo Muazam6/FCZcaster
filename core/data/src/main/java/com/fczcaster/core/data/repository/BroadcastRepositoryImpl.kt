@@ -33,6 +33,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.combine
+import com.fczcaster.core.model.SongTitleState
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -185,21 +188,47 @@ class BroadcastRepositoryImpl @Inject constructor(
     }
 
     /**
-     * Pushes "Artist - Title" to the server on every track change while LIVE (debounced 2 s,
-     * so skipping through tracks does not hammer the admin endpoint).
+     * Sends "Artist - Title" on every song change while live. Waits 2 s first, so skipping through
+     * songs doesn't hammer the server. Sent again after a reconnect (the server forgets the title),
+     * and the "Send song titles" switch works during a show.
      */
     private fun startMetadataSync(config: StreamConfig) {
         metadataJob?.cancel()
-        if (!config.sendTrackMetadata) return
+        val updater = StreamMetadataUpdater()
         metadataJob = scope.launch {
-            musicPlayerEngine.playbackState
-                .map { s -> listOf(s.artist, s.title).filter { it.isNotBlank() }.joinToString(" - ") }
+            val songs = musicPlayerEngine.playbackState
+                .map { s ->
+                    if (!s.isPlaying) null
+                    else listOf(s.artist, s.title)
+                        .filter { it.isNotBlank() && !it.equals("<unknown>", true) && !it.equals("Unknown artist", true) }
+                        .joinToString(" - ")
+                }
+                .filterNotNull()
+            val connection = streamingEngine.streamStatus.map { it.connectionStatus to it.reconnectCount }
+            val wanted = settingsRepository.settings.map { it.streamConfig.sendTrackMetadata }
+            combine(songs, connection, wanted) { title, link, on -> Triple(title, link, on) }
                 .distinctUntilChanged()
-                .collectLatest { title ->
-                    if (title.isBlank()) return@collectLatest
+                .collectLatest { (title, link, on) ->
+                    if (link.first != ConnectionStatus.LIVE) return@collectLatest
+                    if (!on || title.isBlank()) {
+                        streamingEngine.setSongTitleState(SongTitleState.IDLE)
+                        return@collectLatest
+                    }
                     delay(2_000)
-                    streamingEngine.streamStatus.first { it.connectionStatus == ConnectionStatus.LIVE }
-                    StreamMetadataUpdater.update(currentConfig ?: config, title)
+                    streamingEngine.setSongTitleState(SongTitleState.SENDING)
+                    for (attempt in 1..3) {
+                        val result = try {
+                            updater.update(currentConfig ?: config, streamingEngine.sourcePort(), title)
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            AppLogger.w(TAG, "Song title failed: ${e.message}")
+                            SongTitleState.REFUSED
+                        }
+                        streamingEngine.setSongTitleState(result)
+                        if (result != SongTitleState.REFUSED) break
+                        delay(15_000L * attempt) // a busy server, or the stream was not registered yet
+                    }
                 }
         }
     }

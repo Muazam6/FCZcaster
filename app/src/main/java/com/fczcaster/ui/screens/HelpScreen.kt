@@ -1,61 +1,84 @@
 package com.fczcaster.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fczcaster.feature.dashboard.components.FczBackBar
 import com.fczcaster.feature.dashboard.components.FczCard
-import com.fczcaster.feature.dashboard.components.FczDisplay
+import com.fczcaster.feature.dashboard.components.FczHairline
+import com.fczcaster.feature.dashboard.components.FczIcons
 import com.fczcaster.feature.dashboard.components.FczLabel
+import com.fczcaster.feature.dashboard.components.FczTile
 import com.fczcaster.feature.dashboard.components.FczType
 import com.fczcaster.feature.dashboard.components.LocalFcz
+import com.fczcaster.feature.dashboard.components.LocalFczNavSpace
 import com.fczcaster.feature.dashboard.components.fczColorsForTheme
+import com.fczcaster.feature.dashboard.components.fczSpringTo
+
+private class Step(val icon: ImageVector, val color: Color, val title: String, val text: String)
 
 private val steps = listOf(
-    "Set your name & photo" to "Setup › Presenter. Tap the photo to pick a picture and type your RJ / DJ name. Both show on the Live screen.",
-    "Add your server" to "Setup › Broadcast server. Enter host, port, mount and password, tap Test, then Save profile. Save more servers and switch any time.",
-    "Choose your music" to "Library › tap + and pick one or many songs. You can add more during a show. Drag ≡ to order songs, or build playlists with Select › Add to playlist.",
-    "Turn your mic on" to "Live › MIC card › MIC ON. Music ducks automatically while you talk close to the mic. Too quiet to duck? Raise Gain a little.",
-    "Tap GO LIVE" to "Tap the big green button in the middle of the bottom bar. It turns red while on air; tap it and confirm to end the show.",
-    "Invite a guest" to "Optional: GUEST card › Invite and share the link. Up to five guests join from any browser — mute or remove each one."
+    Step(FczIcons.Person, Color(0xFF0A6F7D), "Set your name and photo", "Setup › Presenter. Both show on the Live screen."),
+    Step(FczIcons.Server, Color(0xFF0A66C2), "Add your server", "Setup › Broadcast server. Fill in the details, tap Test, then Save profile."),
+    Step(FczIcons.Music, Color(0xFFA86400), "Choose your music", "Library: tap + and pick songs. Drag the two lines to change the order."),
+    Step(FczIcons.Mic, Color(0xFF3A404A), "Turn your mic on", "Live › Mic card. Music dips by itself while you talk."),
+    Step(FczIcons.Radio, Color(0xFF1B8A56), "Tap GO LIVE", "The big middle button. It turns red on air; tap it again to end."),
+    Step(FczIcons.PersonAdd, Color(0xFF5B48B8), "Invite a guest", "Guest card › Invite, then share the link. Up to five guests, no app needed.")
+)
+
+/** Problem to fix. Texts name the buttons exactly as they appear in the app. */
+private val fixes = listOf(
+    "Can't go live" to "Setup › Broadcast server › Test. Check the address, port and password with your radio host. Icecast needs the right mount, SHOUTcast the right stream ID. Try switching TLS off.",
+    "Connects, then drops" to "Move closer to WiFi or lower the bitrate to 64 or 96 in Setup › Stream quality, and raise the network buffer. Keep Auto-reconnect on.",
+    "Stream stops when the screen is off" to "In your phone's battery settings, set FCZcaster to Unrestricted. On Xiaomi, Oppo, Vivo and Huawei also allow Autostart.",
+    "Listeners can't hear me" to "Turn the Mic card on and check that its bar moves when you talk. A phone call or another app can take the mic: end it, then tap Mic off and Mic on.",
+    "Listeners can't hear the music" to "Look at the Music card: it must say Playing, not Muted. Ducked means the music dips because you are talking.",
+    "Song names don't show" to "Turn on Send song titles in Setup › Stream quality. If the Live screen says Song names refused, ask your radio host to allow title updates for your login.",
+    "Sound is distorted" to "Lower Mic or Music until Master no longer says Too loud. Keep the Limiter on.",
+    "Echo while a guest is on" to "Use headphones, and ask the guest to do the same.",
+    "The guest link doesn't open" to "Check Guest call server in Setup › Broadcast server. Guests need to allow the microphone in their browser.",
+    "A song won't play" to "The file was moved or deleted. Remove it from the Library and add it again with +.",
+    "The app feels slow or the phone gets warm" to "Setup › Appearance: turn Animations off."
 )
 
 private val tips = listOf(
-    "Player: tap the repeat button to cycle Repeat off → Repeat one → Repeat all → Shuffle. Drag the bar to seek.",
-    "Up next shows the next three songs under the player (hidden on short screens). Tap one to play it now.",
-    "Show recording: Setup › Show recording records every show automatically as WAV or AAC.",
-    "Keep peaks out of the red. Leave the limiter on; double-tap any fader to reset it to 0 dB.",
-    "Appearance: Light or Slate theme, or follow your phone. The layout is compact for small phones.",
-    "Use headphones so guests don't hear themselves echo, and so music doesn't leak into your mic.",
-    "Removing guests needs the latest api.php and guest.js uploaded to your guest call server.",
-    "Shoutcast with a username: type it in DJ name, or enter Username:Password in the password field."
+    "Tap the song on the Live screen for the full player, then swipe the covers to change song.",
+    "The repeat button goes: off, this song, all songs, shuffle.",
+    "Up next is hidden on short screens. The full player always shows it.",
+    "Double-tap any fader to put it back to 0 dB. Leave the limiter on.",
+    "Appearance has four themes. Turn animations off there to save battery.",
+    "Record every show: Mixer › Show recording.",
+    "Use headphones, so guests don't hear an echo and music doesn't leak into your mic.",
+    "SHOUTcast with a username: type it in DJ name, or put Username:Password in the password box."
 )
 
 /** SETUP › How to use. */
@@ -64,32 +87,17 @@ fun HelpScreen(modifier: Modifier = Modifier, onBack: () -> Unit = {}) {
     CompositionLocalProvider(LocalFcz provides fczColorsForTheme()) {
         val c = LocalFcz.current
         Column(
-            modifier.fillMaxSize().background(c.bg).verticalScroll(rememberScrollState()).padding(horizontal = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             FczBackBar("How to use", onBack)
-            FczDisplay(Modifier.fillMaxWidth(), padding = PaddingValues(horizontal = 16.dp, vertical = 18.dp)) {
-                Text("On air in six steps", style = FczType.heading(22.sp), color = c.displayInk)
-                Spacer(Modifier.height(6.dp))
-                Text("FCZcaster v2.0 · about five minutes the first time.", style = FczType.body(12.sp), color = c.displayDim)
-            }
-            FczCard(Modifier.fillMaxWidth(), padding = PaddingValues(16.dp)) {
-                steps.forEachIndexed { i, (title, body) ->
-                    val last = i == steps.lastIndex
-                    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        Column(Modifier.width(28.dp).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Box(
-                                Modifier.size(28.dp).clip(RoundedCornerShape(9.dp)).background(if (i == 4) c.green else c.lit),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text("${i + 1}", style = FczType.num(13.sp, FontWeight.Medium), color = if (i == 4) c.greenInk else c.onLit)
-                            }
-                            if (!last) Box(Modifier.width(2.dp).weight(1f).padding(vertical = 4.dp).background(c.keyBorder))
-                        }
-                        Column(Modifier.weight(1f).padding(top = 5.dp, bottom = if (last) 0.dp else 14.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(title, style = FczType.heading(17.sp), color = c.ink)
-                            Text(body, style = FczType.body(12.sp), color = c.muted)
+            steps.forEach { step ->
+                FczCard(Modifier.fillMaxWidth(), padding = PaddingValues(12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        FczTile(step.icon, step.color, size = 44.dp)
+                        Column(Modifier.weight(1f)) {
+                            Text(step.title, style = FczType.heading(19.sp), color = c.ink)
+                            Text(step.text, style = FczType.body(13.sp), color = c.muted)
                         }
                     }
                 }
@@ -98,9 +106,24 @@ fun HelpScreen(modifier: Modifier = Modifier, onBack: () -> Unit = {}) {
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.amberSoft).padding(horizontal = 14.dp, vertical = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Icon(Icons.Default.WarningAmber, null, tint = c.amberText, modifier = Modifier.size(20.dp))
+                Icon(FczIcons.Alert, null, tint = c.amberText, modifier = Modifier.size(20.dp))
                 Text("Set FCZcaster to Unrestricted in your phone's battery settings, or Android may stop the stream when the screen is off.",
                     style = FczType.body(13.sp), color = c.amberText)
+            }
+            FczLabel("Something not working?")
+            FczCard(Modifier.fillMaxWidth(), padding = PaddingValues(horizontal = 14.dp, vertical = 2.dp)) {
+                var open by remember { mutableStateOf(-1) }
+                fixes.forEachIndexed { i, (problem, fix) ->
+                    if (i > 0) FczHairline()
+                    val turn by fczSpringTo(if (open == i) 1f else 0f)
+                    Column(Modifier.fillMaxWidth().clickable { open = if (open == i) -1 else i }.padding(vertical = 13.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(problem, style = FczType.body(14.5.sp, FontWeight.Bold), color = c.ink, modifier = Modifier.weight(1f))
+                            Icon(FczIcons.Forward, null, tint = c.muted, modifier = Modifier.size(18.dp).rotate(90f * turn))
+                        }
+                        if (open == i) Text(fix, style = FczType.body(13.5.sp), color = c.muted, modifier = Modifier.padding(top = 5.dp))
+                    }
+                }
             }
             FczLabel("Tips")
             FczCard(Modifier.fillMaxWidth(), padding = PaddingValues(16.dp)) {
@@ -112,7 +135,7 @@ fun HelpScreen(modifier: Modifier = Modifier, onBack: () -> Unit = {}) {
                     }
                 }
             }
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(LocalFczNavSpace.current))
         }
     }
 }

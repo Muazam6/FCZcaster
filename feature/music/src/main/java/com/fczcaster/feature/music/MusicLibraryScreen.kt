@@ -8,10 +8,9 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.scrollBy
-import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -24,26 +23,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.CheckBox
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.DragIndicator
-import androidx.compose.material.icons.filled.LibraryMusic
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.PlaylistAdd
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -54,49 +40,62 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.zIndex
-import kotlinx.coroutines.isActive
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.fczcaster.core.model.MusicBrowserUiState
 import com.fczcaster.core.model.MusicLibraryState
 import com.fczcaster.core.model.Playlist
 import com.fczcaster.core.model.Track
+import com.fczcaster.feature.dashboard.FczSheetHandle
 import com.fczcaster.feature.dashboard.components.FczAlbumArt
 import com.fczcaster.feature.dashboard.components.FczButton
 import com.fczcaster.feature.dashboard.components.FczButtonStyle
+import com.fczcaster.feature.dashboard.components.FczColors
 import com.fczcaster.feature.dashboard.components.FczDisplay
+import com.fczcaster.feature.dashboard.components.FczEntranceScope
 import com.fczcaster.feature.dashboard.components.FczIconButton
+import com.fczcaster.feature.dashboard.components.FczIcons
+import com.fczcaster.feature.dashboard.components.FczKey
 import com.fczcaster.feature.dashboard.components.FczLabel
 import com.fczcaster.feature.dashboard.components.FczPlayingBars
 import com.fczcaster.feature.dashboard.components.FczSegmented
 import com.fczcaster.feature.dashboard.components.FczType
 import com.fczcaster.feature.dashboard.components.LocalFcz
+import com.fczcaster.feature.dashboard.components.LocalFczNavSpace
 import com.fczcaster.feature.dashboard.components.fczArtColor
 import com.fczcaster.feature.dashboard.components.fczColorsForTheme
+import com.fczcaster.feature.dashboard.components.fczDisplaySurface
 import com.fczcaster.feature.dashboard.components.fczDur
+import com.fczcaster.feature.dashboard.components.fczEdge
+import com.fczcaster.feature.dashboard.components.fczEnter
+import com.fczcaster.feature.dashboard.components.fczPress
+import com.fczcaster.feature.dashboard.components.fczSpringTo
+import com.fczcaster.feature.dashboard.components.fczSurface
+import kotlinx.coroutines.isActive
 
 /**
  * LIBRARY tab — All tracks (with cover art), Playlists, playlist detail, select mode and the
@@ -119,10 +118,6 @@ fun MusicLibraryScreen(
     onAddTracksToPlaylist: (Long, List<Long>) -> Unit,
     onAddTracksToExistingPlaylist: (Long, List<Long>) -> Unit,
     modifier: Modifier = Modifier,
-    nowPlayingTitle: String = "",
-    nowPlayingFraction: Float = 0f,
-    isLive: Boolean = false,
-    onTogglePlayPause: () -> Unit = {},
     onReorderLibrary: (List<Long>) -> Unit = {},
     /** Opens the system picker for one or many songs. */
     onAddSongs: () -> Unit = {}
@@ -144,10 +139,14 @@ fun MusicLibraryScreen(
 
         fun selectedIds(): List<Long> = browser.selectedKeys.mapNotNull { resolveTrackId(it, state.tracks) }
 
-        Column(modifier.fillMaxSize().background(c.bg)) {
-            Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (openPlaylist != null) {
+        val navSpace = LocalFczNavSpace.current
+        // Lists run on behind the glass footer; this is the room their last row needs.
+        val listEnd = navSpace + 4.dp
+        Box(modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize().fillMaxWidth().padding(horizontal = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (openPlaylist != null) FczEntranceScope("playlist ${openPlaylist.id}") {
                     PlaylistDetail(
+                        listEnd = listEnd,
                         playlist = openPlaylist,
                         allTracks = state.tracks,
                         isPlaying = isPlaying,
@@ -187,29 +186,30 @@ fun MusicLibraryScreen(
                             onClearAll = onRemoveAllTracks
                         )
                     }
+                    if (!browser.selectMode) {
+                        FczSegmented(
+                            options = listOf(0 to "All songs", 1 to "Playlists"),
+                            selected = browser.libraryTab,
+                            onSelect = { t -> update { copy(libraryTab = t, trackSearchQuery = "", playlistSearchQuery = "") } },
+                            modifier = Modifier.fillMaxWidth(),
+                            height = 44.dp,
+                            fontSize = 13.sp
+                        )
+                    }
                     SearchField(
                         value = if (browser.libraryTab == 0) browser.trackSearchQuery else browser.playlistSearchQuery,
-                        placeholder = if (browser.libraryTab == 0) "Search ${state.tracks.size} tracks" else "Search playlists",
+                        placeholder = if (browser.libraryTab == 0) "Search ${state.tracks.size} songs or artists" else "Search playlists",
                         onValueChange = { q ->
                             if (browser.libraryTab == 0) update { copy(trackSearchQuery = q) } else update { copy(playlistSearchQuery = q) }
                         }
                     )
-                    if (!browser.selectMode) {
-                        FczSegmented(
-                            options = listOf(0 to "All tracks  ${state.tracks.size}", 1 to "Playlists  ${state.playlists.size}"),
-                            selected = browser.libraryTab,
-                            onSelect = { t -> update { copy(libraryTab = t, trackSearchQuery = "", playlistSearchQuery = "") } },
-                            modifier = Modifier.fillMaxWidth(),
-                            height = 36.dp,
-                            fontSize = 13.sp
-                        )
-                    }
                     if (browser.libraryTab == 0) {
                         state.activePlaylistName?.let { name ->
                             Text("▶ $name", style = FczType.label(12.sp, 0.6.sp), color = c.cyanText, maxLines = 1,
                                 overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth())
                         }
                         TrackList(
+                            listEnd = listEnd,
                             tracks = filteredTracks,
                             query = browser.trackSearchQuery,
                             currentUri = currentUri,
@@ -241,11 +241,13 @@ fun MusicLibraryScreen(
                                 height = 44.dp,
                                 fontSize = 14.sp,
                                 enabled = browser.selectedKeys.isNotEmpty(),
-                                icon = Icons.Default.PlaylistAdd
+                                icon = FczIcons.ListAdd
                             )
+                            Spacer(Modifier.height(navSpace))
                         }
                     } else {
-                        PlaylistList(
+                        FczEntranceScope("playlists") { PlaylistList(
+                            listEnd = listEnd,
                             playlists = filteredPlaylists,
                             allTracks = state.tracks,
                             activePlaylistId = state.activePlaylistId,
@@ -254,21 +256,9 @@ fun MusicLibraryScreen(
                             onNew = { update { copy(libraryTab = 0, selectMode = true, selectedKeys = emptySet()) } },
                             canCreate = state.tracks.isNotEmpty(),
                             modifier = Modifier.weight(1f)
-                        )
+                        ) }
                     }
                 }
-                Spacer(Modifier.height(0.dp))
-            }
-            if (nowPlayingTitle.isNotBlank() && !browser.selectMode) {
-                MiniPlayer(
-                    title = nowPlayingTitle,
-                    uri = currentUri.orEmpty(),
-                    fraction = nowPlayingFraction,
-                    isPlaying = isPlaying,
-                    isLive = isLive,
-                    onTogglePlayPause = onTogglePlayPause,
-                    modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 8.dp)
-                )
             }
         }
 
@@ -277,11 +267,10 @@ fun MusicLibraryScreen(
             ModalBottomSheet(
                 onDismissRequest = { update { copy(showAddToPlaylistDialog = false) } },
                 sheetState = sheetState,
-                containerColor = c.card,
-                dragHandle = {
-                    Box(Modifier.padding(top = 10.dp, bottom = 4.dp).size(width = 40.dp, height = 5.dp)
-                        .clip(RoundedCornerShape(3.dp)).background(c.keyBorder))
-                }
+                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                containerColor = c.bg,
+                contentColor = c.ink,
+                dragHandle = { FczSheetHandle() }
             ) {
                 val selectedTracks = browser.selectedKeys.mapNotNull { key -> state.tracks.find { trackSelectionKey(it) == key } }
                 AddToPlaylistSheet(
@@ -322,15 +311,15 @@ private fun LibraryTitle(
     val c = LocalFcz.current
     var menu by remember { mutableStateOf(false) }
     Row(
-        Modifier.fillMaxWidth().padding(top = 8.dp).height(40.dp),
+        Modifier.fillMaxWidth().fczEnter().padding(top = 8.dp).height(42.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text("Library", style = FczType.heading(26.sp), color = c.ink, modifier = Modifier.weight(1f))
-        FczIconButton(Icons.Default.Add, "Add songs", onAddSongs)
-        FczIconButton(Icons.Default.CheckBox, "Select tracks", onSelect, enabled = hasTracks)
+        Text("Library", style = FczType.heading(29.sp), color = c.ink, modifier = Modifier.weight(1f))
+        FczButton("Select", onSelect, style = FczButtonStyle.OUTLINE, height = 38.dp, enabled = hasTracks)
+        FczIconButton(FczIcons.Plus, "Add songs", onAddSongs, filled = true)
         Box {
-            FczIconButton(Icons.Default.MoreVert, "Library options", { menu = true })
+            FczIconButton(FczIcons.More, "Library options", { menu = true })
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 DropdownMenuItem(text = { Text("Clear library") }, enabled = hasTracks, onClick = { menu = false; onClearAll() })
             }
@@ -342,7 +331,7 @@ private fun LibraryTitle(
 private fun SelectBar(count: Int, onClose: () -> Unit, onSelectAll: () -> Unit) {
     val c = LocalFcz.current
     Row(
-        Modifier.fillMaxWidth().padding(top = 8.dp).height(42.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFF16171A))
+        Modifier.fillMaxWidth().padding(top = 8.dp).height(42.dp).fczDisplaySurface(c, 14.dp)
             .padding(start = 4.dp, end = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -350,13 +339,11 @@ private fun SelectBar(count: Int, onClose: () -> Unit, onSelectAll: () -> Unit) 
         Box(
             Modifier.size(44.dp).clickable(role = Role.Button, onClick = onClose).semantics { contentDescription = "Exit selection" },
             contentAlignment = Alignment.Center
-        ) { Icon(Icons.Default.Close, null, tint = Color.White, modifier = Modifier.size(20.dp)) }
+        ) { Icon(FczIcons.Close, null, tint = Color.White, modifier = Modifier.size(20.dp)) }
         Text("$count selected", style = FczType.heading(17.sp), color = Color.White, modifier = Modifier.weight(1f))
-        Box(
-            Modifier.height(36.dp).clip(RoundedCornerShape(10.dp)).border(1.5.dp, Color(0xFF3A3F47), RoundedCornerShape(10.dp))
-                .clickable(role = Role.Button, onClick = onSelectAll).padding(horizontal = 12.dp),
-            contentAlignment = Alignment.Center
-        ) { Text("SELECT ALL", style = FczType.label(13.sp, 1.sp), color = Color(0xFFE8EAED)) }
+        FczKey(onSelectAll, Modifier.height(32.dp), face = Color(0xFF3A404A), side = Color(0xFF050607), radius = 10.dp, depth = 2.dp) {
+            Text("Select all", style = FczType.body(13.sp, FontWeight.Bold), color = Color.White, modifier = Modifier.padding(horizontal = 12.dp))
+        }
     }
 }
 
@@ -364,14 +351,13 @@ private fun SelectBar(count: Int, onClose: () -> Unit, onSelectAll: () -> Unit) 
 private fun SearchField(value: String, placeholder: String, onValueChange: (String) -> Unit) {
     val c = LocalFcz.current
     Row(
-        Modifier.fillMaxWidth().height(40.dp).clip(RoundedCornerShape(12.dp)).background(c.card)
-            .border(1.dp, c.cardBorder, RoundedCornerShape(12.dp)).padding(horizontal = 12.dp),
+        Modifier.fillMaxWidth().fczEnter().height(40.dp).clip(RoundedCornerShape(13.dp)).background(c.track).padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Icon(Icons.Default.Search, null, tint = c.faint, modifier = Modifier.size(19.dp))
+        Icon(FczIcons.Search, null, tint = c.faint, modifier = Modifier.size(19.dp))
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-            if (value.isEmpty()) Text(placeholder, style = FczType.body(14.sp), color = c.faint, maxLines = 1)
+            if (value.isEmpty()) Text(placeholder, style = FczType.body(14.sp), color = c.soft, maxLines = 1)
             BasicTextField(
                 value = value,
                 onValueChange = onValueChange,
@@ -384,7 +370,7 @@ private fun SearchField(value: String, placeholder: String, onValueChange: (Stri
         if (value.isNotEmpty()) {
             Box(Modifier.size(32.dp).clickable { onValueChange("") }.semantics { contentDescription = "Clear search" },
                 contentAlignment = Alignment.Center) {
-                Icon(Icons.Default.Close, null, tint = c.faint, modifier = Modifier.size(16.dp))
+                Icon(FczIcons.Close, null, tint = c.faint, modifier = Modifier.size(16.dp))
             }
         }
     }
@@ -467,11 +453,6 @@ private fun <T> AutoScrollWhileDragging(ctrl: ReorderController<T>, listState: L
     }
 }
 
-private fun Modifier.rowDivider(color: Color, show: Boolean): Modifier =
-    if (!show) this else drawBehind {
-        drawRect(color, topLeft = Offset(0f, size.height - 1.dp.toPx()), size = Size(size.width, 1.dp.toPx()))
-    }
-
 /** Drag handle: starts dragging immediately (no long press needed). */
 private fun Modifier.dragHandle(key: Any, enabled: Boolean, rowPx: Float, ctrl: ReorderController<*>, onDone: () -> Unit): Modifier =
     if (!enabled) this else pointerInput(key) {
@@ -485,7 +466,7 @@ private fun Modifier.dragHandle(key: Any, enabled: Boolean, rowPx: Float, ctrl: 
 
 // ------------------------------------------------------------------ track list
 
-private val TRACK_ROW = 54.dp
+private val TRACK_ROW = 60.dp
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -503,6 +484,7 @@ private fun TrackList(
     canReorder: Boolean,
     onReorder: (List<Long>) -> Unit,
     onPickSongs: () -> Unit,
+    listEnd: Dp,
     modifier: Modifier = Modifier
 ) {
     val c = LocalFcz.current
@@ -518,7 +500,8 @@ private fun TrackList(
     }
 
     Box(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(c.card).border(1.dp, c.cardBorder, RoundedCornerShape(14.dp))
+        modifier.fillMaxWidth().fczEnter()
+            .fczSheetSurface(c)
     ) {
         if (shown.isEmpty()) {
             if (query.isBlank()) {
@@ -529,34 +512,29 @@ private fun TrackList(
                     style = FczType.body(13.sp), color = c.muted, modifier = Modifier.padding(16.dp)
                 )
             }
-        } else LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(horizontal = 10.dp)) {
+        } else LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(start = 7.dp, end = 7.dp, top = 5.dp, bottom = listEnd)) {
             itemsIndexed(shown, key = { _, t -> trackSelectionKey(t) }) { index, track ->
                 val key = trackSelectionKey(track)
                 val playingThis = currentUri != null && track.uri == currentUri
                 val dragging = ctrl.draggingKey == key
                 var menu by remember { mutableStateOf(false) }
+                val lift = fczSpringTo(if (dragging) 1f else 0f, damping = 0.5f, stiffness = 420f, label = "lift")
                 Row(
                     Modifier
                         .then(if (dragging) Modifier.zIndex(1f) else Modifier.animateItem())
                         .fillMaxWidth()
                         .height(TRACK_ROW)
-                        .graphicsLayer {
-                            if (dragging) {
-                                translationY = ctrl.offset
-                                shadowElevation = 12f
-                                scaleX = 1.02f
-                                scaleY = 1.02f
-                            }
-                        }
+                        .fczEnter(fromSide = true)
+                        .fczLift(lift) { if (dragging) ctrl.offset else 0f }
+                        .clip(RoundedCornerShape(13.dp))
                         .background(
                             when {
-                                dragging -> c.card
-                                playingThis -> c.cyan.copy(alpha = 0.08f)
-                                else -> Color.Transparent
+                                dragging -> SolidColor(c.card)
+                                playingThis -> Brush.horizontalGradient(listOf(c.cyanText.copy(alpha = 0.20f), c.cyanText.copy(alpha = 0.06f)))
+                                else -> SolidColor(Color.Transparent)
                             }
                         )
-                        .rowDivider(c.hairline, !dragging && index < shown.lastIndex)
-                        .combinedClickable(
+                                                .combinedClickable(
                             onClick = { if (selectMode) onToggleSelect(key) else onQueue(track) },
                             onDoubleClick = { if (!selectMode) onPlayFrom(index) },
                             onLongClick = { if (!selectMode) onToggleSelect(key) }
@@ -564,31 +542,32 @@ private fun TrackList(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    Spacer(Modifier.width(0.dp))
                     if (selectMode) CheckBoxBox(key in selectedKeys)
                     val bars: (@Composable () -> Unit)? = if (playingThis) {
                         { FczPlayingBars(color = Color.White, animate = isPlaying) }
                     } else {
                         null
                     }
-                    FczAlbumArt(track.uri, track.title, albumArtUri = track.albumArtUri, size = 38.dp, radius = 8.dp, overlay = bars)
+                    FczAlbumArt(track.uri, track.title, albumArtUri = track.albumArtUri, size = 44.dp, radius = 11.dp, overlay = bars)
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(track.title, style = FczType.body(13.sp, FontWeight.SemiBold),
+                        Text(track.title, style = FczType.body(14.sp, FontWeight.Bold),
                             color = if (playingThis) c.cyanText else c.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             if (playingThis) {
-                                Text(if (isPlaying) "NOW PLAYING" else "PAUSED", style = FczType.label(10.sp, 0.8.sp), color = c.cyanText)
+                                Text(if (isPlaying) "Playing" else "Paused", style = FczType.body(12.sp, FontWeight.Bold), color = c.cyanText)
                             }
-                            Text(track.artist.ifBlank { "Unknown artist" }, style = FczType.body(11.sp), color = c.muted,
+                            Text(track.artist.ifBlank { "Unknown artist" }, style = FczType.body(12.sp), color = c.muted,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
-                    Text(fczDur(track.durationMs), style = FczType.num(10.sp), color = c.muted)
+                    Text(fczDur(track.durationMs), style = FczType.num(12.sp), color = c.muted)
                     if (!selectMode) {
                         Box {
                             Box(Modifier.size(width = 26.dp, height = 40.dp).clickable { menu = true }
                                 .semantics { contentDescription = "Options for ${track.title}" },
                                 contentAlignment = Alignment.Center) {
-                                Icon(Icons.Default.MoreVert, null, tint = c.faint, modifier = Modifier.size(17.dp))
+                                Icon(FczIcons.More, null, tint = c.faint, modifier = Modifier.size(17.dp))
                             }
                             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                                 DropdownMenuItem(text = { Text("Play from here") }, onClick = { menu = false; onPlayFrom(index) })
@@ -603,7 +582,7 @@ private fun TrackList(
                                     .dragHandle(key, true, rowPx, ctrl, reorderDone)
                                     .semantics { contentDescription = "Drag to reorder ${track.title}" },
                                 contentAlignment = Alignment.Center
-                            ) { Icon(Icons.Default.DragIndicator, null, tint = c.knobBorder, modifier = Modifier.size(18.dp)) }
+                            ) { Icon(FczIcons.Grip, null, tint = c.muted, modifier = Modifier.size(20.dp)) }
                         }
                     }
                 }
@@ -618,7 +597,7 @@ private fun EmptyLibrary(onPickSongs: () -> Unit) {
     val c = LocalFcz.current
     LazyColumn(
         Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(20.dp),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item { Text("No music yet", style = FczType.heading(20.sp), color = c.ink) }
@@ -630,7 +609,7 @@ private fun EmptyLibrary(onPickSongs: () -> Unit) {
         }
         item {
             FczButton("Add songs", onPickSongs, Modifier.fillMaxWidth(), style = FczButtonStyle.GREEN, height = 48.dp,
-                fontSize = 15.sp, icon = Icons.Default.LibraryMusic)
+                fontSize = 15.sp, icon = FczIcons.Music)
         }
     }
 }
@@ -643,29 +622,45 @@ private fun CheckBoxBox(checked: Boolean) {
             .border(2.dp, if (checked) c.cyanText else c.knobBorder, RoundedCornerShape(7.dp)),
         contentAlignment = Alignment.Center
     ) {
-        if (checked) Icon(Icons.Default.Check, null, tint = Color.White, modifier = Modifier.size(14.dp))
+        if (checked) Icon(FczIcons.Check, null, tint = Color.White, modifier = Modifier.size(14.dp))
     }
 }
 
 // ------------------------------------------------------------------ playlists
 
+/** Cover for a playlist: a mosaic of its first songs. With [stacked], two more covers peek out behind it. */
 @Composable
-private fun PlaylistCover(trackIds: List<Long>, allTracks: List<Track>, size: androidx.compose.ui.unit.Dp, radius: androidx.compose.ui.unit.Dp) {
+private fun PlaylistCover(trackIds: List<Long>, allTracks: List<Track>, size: Dp, radius: Dp, stacked: Boolean = false) {
     val covers = remember(trackIds, allTracks) { trackIds.mapNotNull { id -> allTracks.find { it.id == id } }.take(4) }
-    Box(Modifier.size(size).clip(RoundedCornerShape(radius)).background(Color(0xFF2E3238))) {
-        if (covers.isEmpty()) return@Box
-        if (covers.size < 4) {
-            FczAlbumArt(covers[0].uri, covers[0].title, albumArtUri = covers[0].albumArtUri, size = size, radius = 0.dp)
-        } else {
-            Column {
-                Row {
-                    FczAlbumArt(covers[0].uri, covers[0].title, albumArtUri = covers[0].albumArtUri, size = size / 2, radius = 0.dp)
-                    FczAlbumArt(covers[1].uri, covers[1].title, albumArtUri = covers[1].albumArtUri, size = size / 2, radius = 0.dp)
+    Box(contentAlignment = Alignment.BottomCenter) {
+        if (stacked) {
+            listOf(2, 1).forEach { k ->
+                val t = covers.getOrNull(k) ?: covers.firstOrNull()
+                Box(
+                    Modifier.graphicsLayer {
+                        val s = 1f - 0.09f * k
+                        scaleX = s
+                        scaleY = s
+                        translationY = -(size.toPx() * 0.085f * k + size.toPx() * 0.045f * k)
+                        alpha = if (k == 2) 0.5f else 0.8f
+                    }.size(size).clip(RoundedCornerShape(radius)).background(Color(0xFF3A404A))
+                ) { if (t != null) FczAlbumArt(t.uri, t.title, albumArtUri = t.albumArtUri, size = size, radius = radius) }
+            }
+        }
+        Box(
+            Modifier.size(size).then(if (stacked) Modifier.shadow(8.dp, RoundedCornerShape(radius)) else Modifier)
+                .clip(RoundedCornerShape(radius)).background(Color(0xFF2E3238))
+        ) {
+            if (covers.isNotEmpty() && covers.size < 4) {
+                FczAlbumArt(covers[0].uri, covers[0].title, albumArtUri = covers[0].albumArtUri, size = size, radius = 0.dp)
+            } else if (covers.size >= 4) {
+                Column {
+                    for (r in 0..1) Row {
+                        for (k in 0..1) covers[r * 2 + k].let { FczAlbumArt(it.uri, it.title, albumArtUri = it.albumArtUri, size = size / 2, radius = 0.dp) }
+                    }
                 }
-                Row {
-                    FczAlbumArt(covers[2].uri, covers[2].title, albumArtUri = covers[2].albumArtUri, size = size / 2, radius = 0.dp)
-                    FczAlbumArt(covers[3].uri, covers[3].title, albumArtUri = covers[3].albumArtUri, size = size / 2, radius = 0.dp)
-                }
+            } else {
+                Icon(FczIcons.Music, null, tint = Color.White.copy(alpha = 0.6f), modifier = Modifier.align(Alignment.Center).size(size * 0.4f))
             }
         }
     }
@@ -680,22 +675,22 @@ private fun PlaylistList(
     onPlay: (Long) -> Unit,
     onNew: () -> Unit,
     canCreate: Boolean,
+    listEnd: Dp,
     modifier: Modifier = Modifier
 ) {
     val c = LocalFcz.current
-    LazyColumn(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    LazyColumn(modifier.fillMaxWidth(), contentPadding = PaddingValues(bottom = listEnd), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item {
             Row(
-                Modifier.fillMaxWidth().height(50.dp).clip(RoundedCornerShape(14.dp))
-                    .border(1.5.dp, c.keyBorder, RoundedCornerShape(14.dp))
-                    .clickable(enabled = canCreate, role = Role.Button, onClick = onNew).padding(horizontal = 14.dp),
+                Modifier.fillMaxWidth().fczEnter().fczPress(onNew, enabled = canCreate, scale = 0.97f).height(46.dp).fczSurface(c, 14.dp)
+                    .padding(horizontal = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Icon(Icons.Default.Add, null, tint = c.ink, modifier = Modifier.size(22.dp))
-                Text("NEW PLAYLIST", style = FczType.label(15.sp, 1.sp), color = c.ink)
+                Icon(FczIcons.Plus, null, tint = c.ink, modifier = Modifier.size(20.dp))
+                Text("New playlist", style = FczType.body(14.5.sp, FontWeight.Bold), color = c.ink)
                 Spacer(Modifier.weight(1f))
-                Text(if (canCreate) "Pick tracks" else "Add music first", style = FczType.body(12.sp), color = c.muted)
+                Text(if (canCreate) "Pick songs" else "Add music first", style = FczType.body(12.sp), color = c.muted)
             }
         }
         if (playlists.isEmpty()) {
@@ -703,37 +698,44 @@ private fun PlaylistList(
                 Text("No playlists yet.", style = FczType.body(14.sp), color = c.muted, modifier = Modifier.padding(8.dp))
             }
         }
-        items(playlists, key = { it.id }) { p ->
-            val active = p.id == activePlaylistId
-            val duration = remember(p.trackIds, allTracks) {
-                p.trackIds.sumOf { id -> (allTracks.find { it.id == id }?.durationMs ?: 0L).coerceAtLeast(0L) }
-            }
-            Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.card)
-                    .border(1.dp, if (active) c.cyan else c.cardBorder, RoundedCornerShape(16.dp))
-                    .clickable(role = Role.Button) { onOpen(p.id) }.padding(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                PlaylistCover(p.trackIds, allTracks, 46.dp, 10.dp)
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(p.name, style = FczType.heading(17.sp), color = c.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("${p.trackIds.size} tracks · ${durationLabel(duration)}", style = FczType.num(11.sp), color = c.muted)
+        items(playlists.chunked(2), key = { it.first().id }) { pair ->
+            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                pair.forEach { p ->
+                    PlaylistTile(p, allTracks, p.id == activePlaylistId, { onOpen(p.id) }, { onPlay(p.id) }, Modifier.weight(1f))
                 }
-                Box(
-                    Modifier.size(38.dp).clip(RoundedCornerShape(11.dp)).background(c.green)
-                        .clickable(role = Role.Button) { onPlay(p.id) }.semantics { contentDescription = "Play ${p.name}" },
-                    contentAlignment = Alignment.Center
-                ) { Icon(Icons.Default.PlayArrow, null, tint = c.greenInk, modifier = Modifier.size(22.dp)) }
+                if (pair.size == 1) Spacer(Modifier.weight(1f))
             }
         }
-        item { Spacer(Modifier.height(4.dp)) }
+    }
+}
+
+/** A playlist as a stack of covers. Tap to open, the round key plays it. */
+@Composable
+private fun PlaylistTile(p: Playlist, allTracks: List<Track>, active: Boolean, onOpen: () -> Unit, onPlay: () -> Unit, modifier: Modifier) {
+    val c = LocalFcz.current
+    val duration = remember(p.trackIds, allTracks) {
+        p.trackIds.sumOf { id -> (allTracks.find { it.id == id }?.durationMs ?: 0L).coerceAtLeast(0L) }
+    }
+    Column(modifier.fczEnter().fczPress(onOpen, scale = 0.95f)) {
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 26.dp, start = 5.dp, end = 5.dp), contentAlignment = Alignment.BottomCenter) {
+            PlaylistCover(p.trackIds, allTracks, maxWidth, 18.dp, stacked = true)
+            Box(Modifier.align(Alignment.BottomEnd).padding(9.dp)) {
+                FczKey(onPlay, Modifier.size(width = 38.dp, height = 41.dp), face = c.green, side = Color(0xFF1C8353), radius = 19.dp,
+                    contentDescription = "Play ${p.name}") {
+                    Icon(FczIcons.Play, null, tint = c.greenInk, modifier = Modifier.size(21.dp))
+                }
+            }
+        }
+        Text(p.name, style = FczType.heading(19.sp), color = if (active) c.cyanText else c.ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(start = 6.dp, end = 6.dp, top = 9.dp))
+        Text("${p.trackIds.size} songs · ${durationLabel(duration)}", style = FczType.num(12.sp), color = c.soft, maxLines = 1,
+            modifier = Modifier.padding(horizontal = 6.dp))
     }
 }
 
 private data class PlaylistEntry(val key: String, val playlistIndex: Int, val queueIndex: Int, val track: Track)
 
-private val PL_ROW = 52.dp
+private val PL_ROW = 56.dp
 
 @Composable
 private fun PlaylistDetail(
@@ -751,7 +753,8 @@ private fun PlaylistDetail(
     onReorder: (List<Long>) -> Unit,
     onRemoveAt: (Int) -> Unit,
     onAddTracks: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    listEnd: Dp
 ) {
     val c = LocalFcz.current
     val entries = remember(playlist.trackIds, allTracks) {
@@ -780,17 +783,17 @@ private fun PlaylistDetail(
     }
 
     Row(
-        Modifier.fillMaxWidth().padding(top = 8.dp).height(40.dp),
+        Modifier.fillMaxWidth().fczEnter().padding(top = 8.dp).height(42.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        FczIconButton(Icons.AutoMirrored.Filled.ArrowBack, "Back to playlists", onBack)
-        Text("PLAYLISTS", style = FczType.label(12.sp, 1.4.sp), color = c.muted, modifier = Modifier.weight(1f))
+        FczIconButton(FczIcons.Back, "Back to playlists", onBack)
+        Text("Playlist", style = FczType.heading(26.sp), color = c.ink, modifier = Modifier.weight(1f))
         Box {
-            FczIconButton(Icons.Default.MoreVert, "Playlist options", { menu = true })
+            FczIconButton(FczIcons.More, "Playlist options", { menu = true })
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 DropdownMenuItem(text = { Text("Add tracks") }, onClick = { menu = false; onAddTracks() })
-                DropdownMenuItem(text = { Text("Delete playlist") }, leadingIcon = { Icon(Icons.Default.Delete, null) },
+                DropdownMenuItem(text = { Text("Delete playlist") }, leadingIcon = { Icon(FczIcons.Trash, null) },
                     onClick = { menu = false; onDelete() })
             }
         }
@@ -798,66 +801,59 @@ private fun PlaylistDetail(
 
     FczDisplay(Modifier.fillMaxWidth(), radius = 16.dp) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            PlaylistCover(playlist.trackIds, allTracks, 64.dp, 12.dp)
+            Box(Modifier.padding(top = 20.dp, start = 4.dp, end = 4.dp)) { PlaylistCover(playlist.trackIds, allTracks, 84.dp, 15.dp, stacked = true) }
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("PLAYLIST", style = FczType.label(10.sp, 1.6.sp), color = c.displayCyan)
-                Text(playlist.name, style = FczType.heading(22.sp), color = c.displayInk, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text("${entries.size} tracks · ${durationLabel(totalMs)}", style = FczType.num(10.sp), color = c.displayDim)
+                Text(playlist.name, style = FczType.heading(25.sp), color = c.displayInk, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text("${entries.size} songs · ${durationLabel(totalMs)}", style = FczType.num(12.5.sp), color = c.displayDim)
             }
         }
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FczButton("Play all", onPlayAll, Modifier.weight(1f), style = FczButtonStyle.GREEN, height = 40.dp,
-                icon = Icons.Default.PlayArrow, enabled = entries.isNotEmpty())
-            DarkSquare(Icons.Default.Shuffle, "Shuffle play") { onShuffle(entries.map { it.track }) }
-            DarkSquare(Icons.Default.PlaylistAdd, "Add all to queue") { onQueueAll(entries.map { it.track }) }
+                icon = FczIcons.Play, enabled = entries.isNotEmpty())
+            DarkSquare(FczIcons.Shuffle, "Shuffle play") { onShuffle(entries.map { it.track }) }
+            DarkSquare(FczIcons.ListAdd, "Add all to queue") { onQueueAll(entries.map { it.track }) }
         }
     }
 
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        FczLabel("Tracks · drag ≡ to reorder", Modifier.weight(1f))
+        FczLabel("Songs", Modifier.weight(1f))
         Text(
-            "+ ADD TRACKS", style = FczType.label(12.sp, 1.sp), color = c.cyanText,
+            "+ Add songs", style = FczType.body(13.5.sp, FontWeight.Bold), color = c.cyanText,
             modifier = Modifier.clickable(role = Role.Button, onClick = onAddTracks).padding(vertical = 6.dp)
         )
     }
 
     Box(
-        Modifier.fillMaxWidth().fillMaxHeight().clip(RoundedCornerShape(14.dp)).background(c.card)
-            .border(1.dp, c.cardBorder, RoundedCornerShape(14.dp))
+        Modifier.fillMaxWidth().fillMaxHeight().fczEnter().fczSheetSurface(c)
     ) {
         if (entries.isEmpty()) {
             Text("This playlist is empty. Tap + Add tracks.", style = FczType.body(13.sp), color = c.muted,
                 modifier = Modifier.padding(16.dp))
         }
         val shown = ctrl.items
-        LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(horizontal = 10.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(start = 7.dp, end = 7.dp, top = 5.dp, bottom = listEnd)) {
             itemsIndexed(shown, key = { _, e -> e.key }) { i, entry ->
                 val dragging = ctrl.draggingKey == entry.key
                 val current = if (nowPlayingQueueIndex >= 0) nowPlayingQueueIndex == entry.queueIndex
                 else currentUri != null && entry.track.uri == currentUri && shown.indexOfFirst { it.track.uri == currentUri } == i
+                val lift = fczSpringTo(if (dragging) 1f else 0f, damping = 0.5f, stiffness = 420f, label = "lift")
                 Row(
                     Modifier
                         .then(if (dragging) Modifier.zIndex(1f) else Modifier.animateItem())
                         .fillMaxWidth()
                         .height(PL_ROW)
-                        .graphicsLayer {
-                            if (dragging) {
-                                translationY = ctrl.offset
-                                shadowElevation = 12f
-                                scaleX = 1.02f
-                                scaleY = 1.02f
-                            }
-                        }
+                        .fczEnter(fromSide = true)
+                        .fczLift(lift) { if (dragging) ctrl.offset else 0f }
+                        .clip(RoundedCornerShape(13.dp))
                         .background(
                             when {
-                                dragging -> c.card
-                                current -> c.cyan.copy(alpha = 0.08f)
-                                else -> Color.Transparent
+                                dragging -> SolidColor(c.card)
+                                current -> Brush.horizontalGradient(listOf(c.cyanText.copy(alpha = 0.20f), c.cyanText.copy(alpha = 0.06f)))
+                                else -> SolidColor(Color.Transparent)
                             }
                         )
-                        .rowDivider(c.hairline, !dragging && i < shown.lastIndex)
-                        .pointerInput(entry.key) {
+                                                .pointerInput(entry.key) {
                             detectDragGesturesAfterLongPress(
                                 onDragStart = { ctrl.start(entry.key) },
                                 onDragCancel = { ctrl.stop(); reorderDone() },
@@ -869,31 +865,31 @@ private fun PlaylistDetail(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Box(Modifier.width(22.dp), contentAlignment = Alignment.CenterStart) {
+                    Box(Modifier.width(26.dp).padding(start = 5.dp), contentAlignment = Alignment.CenterStart) {
                         if (current) {
                             FczPlayingBars(color = c.cyanText, animate = isPlaying)
                         } else {
-                            Text("%02d".format(i + 1), style = FczType.num(11.sp), color = c.faint)
+                            Text("%02d".format(i + 1), style = FczType.num(11.sp), color = c.soft)
                         }
                     }
-                    FczAlbumArt(entry.track.uri, entry.track.title, albumArtUri = entry.track.albumArtUri, size = 34.dp, radius = 7.dp)
+                    FczAlbumArt(entry.track.uri, entry.track.title, albumArtUri = entry.track.albumArtUri, size = 38.dp, radius = 10.dp)
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(entry.track.title, style = FczType.body(13.sp, FontWeight.SemiBold),
+                        Text(entry.track.title, style = FczType.body(14.sp, FontWeight.Bold),
                             color = if (current) c.cyanText else c.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(entry.track.artist, style = FczType.body(11.sp), color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(entry.track.artist, style = FczType.body(12.sp), color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    Text(fczDur(entry.track.durationMs), style = FczType.num(10.sp), color = c.muted)
+                    Text(fczDur(entry.track.durationMs), style = FczType.num(12.sp), color = c.muted)
                     Box(Modifier.size(width = 26.dp, height = 40.dp).clickable { onRemoveAt(entry.playlistIndex) }
                         .semantics { contentDescription = "Remove ${entry.track.title} from playlist" },
                         contentAlignment = Alignment.Center) {
-                        Icon(Icons.Default.Close, null, tint = c.faint, modifier = Modifier.size(15.dp))
+                        Icon(FczIcons.Close, null, tint = c.faint, modifier = Modifier.size(15.dp))
                     }
                     Box(
                         Modifier.size(width = 30.dp, height = PL_ROW)
                             .dragHandle(entry.key, true, rowPx, ctrl, reorderDone)
                             .semantics { contentDescription = "Drag to reorder ${entry.track.title}" },
                         contentAlignment = Alignment.Center
-                    ) { Icon(Icons.Default.DragIndicator, null, tint = c.knobBorder, modifier = Modifier.size(18.dp)) }
+                    ) { Icon(FczIcons.Grip, null, tint = c.muted, modifier = Modifier.size(20.dp)) }
                 }
             }
         }
@@ -906,12 +902,25 @@ private fun Modifier.combinedClickableCompat(onClick: () -> Unit, onDoubleClick:
 
 @Composable
 private fun DarkSquare(icon: androidx.compose.ui.graphics.vector.ImageVector, desc: String, onClick: () -> Unit) {
-    Box(
-        Modifier.size(width = 46.dp, height = 40.dp).clip(RoundedCornerShape(11.dp))
-            .border(1.5.dp, Color(0xFF3A3F47), RoundedCornerShape(11.dp))
-            .clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = desc },
-        contentAlignment = Alignment.Center
-    ) { Icon(icon, null, tint = Color(0xFFE8EAED), modifier = Modifier.size(20.dp)) }
+    FczKey(onClick, Modifier.size(width = 44.dp, height = 40.dp), face = Color(0xFF3A404A), side = Color(0xFF050607), radius = 12.dp,
+        contentDescription = desc) { Icon(icon, null, tint = Color.White, modifier = Modifier.size(19.dp)) }
+}
+
+/** Card that reaches down behind the footer: only its top corners are round. */
+private fun Modifier.fczSheetSurface(c: FczColors): Modifier {
+    val shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)
+    return clip(shape).background(c.card).fczEdge(c, 18.dp)
+}
+
+/** Dragged row: grows, tilts and casts a shadow while it follows the finger. */
+private fun Modifier.fczLift(lift: State<Float>, offset: () -> Float): Modifier = graphicsLayer {
+    val v = lift.value
+    translationY = offset()
+    shadowElevation = 14.dp.toPx() * v.coerceAtLeast(0f)
+    shape = RoundedCornerShape(13.dp)
+    scaleX = 1f + 0.03f * v
+    scaleY = 1f + 0.03f * v
+    rotationZ = -1f * v
 }
 
 // ------------------------------------------------------------------ add-to-playlist sheet
@@ -928,7 +937,7 @@ private fun AddToPlaylistSheet(
 ) {
     val c = LocalFcz.current
     var picked by remember { mutableStateOf(playlists.firstOrNull()?.id) }
-    Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("Add ${selectedTitles.size} track${if (selectedTitles.size == 1) "" else "s"} to…", style = FczType.heading(22.sp), color = c.ink)
             Text(selectedTitles.take(3).joinToString(", ") + if (selectedTitles.size > 3) " +${selectedTitles.size - 3}" else "",
@@ -936,14 +945,14 @@ private fun AddToPlaylistSheet(
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Row(
-                Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(13.dp)).border(1.5.dp, c.keyBorder, RoundedCornerShape(13.dp))
+                Modifier.weight(1f).height(42.dp).clip(RoundedCornerShape(12.dp)).background(c.track)
                     .padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Icon(Icons.Default.Add, null, tint = c.faint, modifier = Modifier.size(18.dp))
+                Icon(FczIcons.Plus, null, tint = c.faint, modifier = Modifier.size(18.dp))
                 Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                    if (name.isEmpty()) Text("New playlist name", style = FczType.body(15.sp), color = c.faint)
+                    if (name.isEmpty()) Text("New playlist name", style = FczType.body(15.sp), color = c.soft)
                     BasicTextField(
                         value = name, onValueChange = onNameChange, singleLine = true,
                         textStyle = FczType.body(15.sp).copy(color = c.ink), cursorBrush = SolidColor(c.cyanText),
@@ -986,47 +995,6 @@ private fun AddToPlaylistSheet(
                 fontSize = 16.sp,
                 enabled = target != null
             )
-        }
-    }
-}
-
-// ------------------------------------------------------------------ mini player
-
-@Composable
-private fun MiniPlayer(
-    title: String,
-    uri: String,
-    fraction: Float,
-    isPlaying: Boolean,
-    isLive: Boolean,
-    onTogglePlayPause: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val c = LocalFcz.current
-    Row(
-        modifier.fillMaxWidth().height(50.dp).clip(RoundedCornerShape(14.dp)).background(c.display).padding(start = 7.dp, end = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        FczAlbumArt(uri, title, size = 36.dp, radius = 8.dp,
-            overlay = { FczPlayingBars(color = Color.White, animate = isPlaying) })
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Text(title, style = FczType.body(13.sp, FontWeight.SemiBold), color = c.displayInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Box(Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)).background(c.displayLine)) {
-                Box(Modifier.fillMaxWidth(fraction.coerceIn(0f, 1f)).fillMaxHeight().background(c.green))
-            }
-        }
-        if (isLive) {
-            Text("ON AIR", style = FczType.label(11.sp, 1.2.sp), color = Color.White,
-                modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(c.red).padding(horizontal = 7.dp, vertical = 4.dp))
-        }
-        Box(
-            Modifier.size(38.dp).clip(RoundedCornerShape(10.dp)).background(c.displayInk)
-                .clickable(role = Role.Button, onClick = onTogglePlayPause)
-                .semantics { contentDescription = if (isPlaying) "Pause" else "Play" },
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, null, tint = c.display, modifier = Modifier.size(20.dp))
         }
     }
 }

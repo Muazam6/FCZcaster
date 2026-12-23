@@ -1,6 +1,7 @@
 package com.fczcaster.ui.theme
 
 import android.app.Activity
+import android.provider.Settings
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
@@ -9,103 +10,70 @@ import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import com.fczcaster.core.model.AccentColor
+import com.fczcaster.core.model.LightTint
 import com.fczcaster.core.model.ThemeMode
+import com.fczcaster.feature.dashboard.components.FczColors
+import com.fczcaster.feature.dashboard.components.FczPalettes
+import com.fczcaster.feature.dashboard.components.LocalFcz
+import com.fczcaster.feature.dashboard.components.LocalFczMotion
+import com.fczcaster.feature.dashboard.components.LocalFczTicker
+import com.fczcaster.feature.dashboard.components.rememberFczTicker
 
-/** Tight hardware radii — no bubbly cards. */
+/** Menus and dialogs. */
 private val FCZShapes = Shapes(
-    extraSmall = RoundedCornerShape(3.dp),
-    small = RoundedCornerShape(4.dp),
-    medium = RoundedCornerShape(6.dp),
-    large = RoundedCornerShape(8.dp),
-    extraLarge = RoundedCornerShape(12.dp)
+    extraSmall = RoundedCornerShape(12.dp),
+    small = RoundedCornerShape(10.dp),
+    medium = RoundedCornerShape(12.dp),
+    large = RoundedCornerShape(16.dp),
+    extraLarge = RoundedCornerShape(24.dp)
 )
 
-private fun buildLightScheme(palette: AccentPalette): ColorScheme = lightColorScheme(
-    primary = palette.base,
-    onPrimary = FCZWhite,
-    primaryContainer = palette.container,
-    onPrimaryContainer = palette.dark,
-    secondary = palette.light,
-    onSecondary = FCZWhite,
-    secondaryContainer = palette.container,
-    onSecondaryContainer = palette.dark,
-    tertiary = palette.dark,
-    onTertiary = FCZWhite,
-    // "Aluminium" console light (default theme): warm light-grey panel, recessed wells.
-    background = Color(0xFFF2F1EC),
-    onBackground = Color(0xFF16171A),
-    surface = Color(0xFFF2F1EC),
-    onSurface = Color(0xFF16171A),
-    surfaceVariant = Color(0xFFE8E7E1),
-    onSurfaceVariant = Color(0xFF5C6068),
-    surfaceContainerLowest = Color(0xFFFFFFFF),
-    surfaceContainerLow = Color(0xFFFAFAF7),
-    surfaceContainer = Color(0xFFFFFFFF),
-    surfaceContainerHigh = Color(0xFFF7F6F2),
-    surfaceContainerHighest = Color(0xFFEFEEE9),
-    outline = Color(0xFF9A9EA5),
-    outlineVariant = Color(0xFFE2E0D8),
-    error = Color(0xFFB3261E),
-    onError = FCZWhite
-)
-
-/**
- * "Slate" console dark: mid-grey slate panels (deliberately not black), accent only on
- * interactive elements. Broadcast status colours live in StudioColors / ConsoleColors.
- */
-private fun buildDarkScheme(palette: AccentPalette): ColorScheme = darkColorScheme(
-    primary = palette.light,
-    onPrimary = Color(0xFF071014),
-    primaryContainer = mixColors(Color(0xFF343A43), palette.base, 0.45f),
-    onPrimaryContainer = Color(0xFFF2F6F9),
-    secondary = palette.base,
-    onSecondary = FCZWhite,
-    secondaryContainer = Color(0xFF3D444E),
-    onSecondaryContainer = palette.light,
-    tertiary = palette.base,
-    onTertiary = FCZWhite,
-    background = Color(0xFF2B3038),
-    onBackground = Color(0xFFECEFF3),
-    surface = Color(0xFF2B3038),
-    onSurface = Color(0xFFECEFF3),
-    surfaceVariant = Color(0xFF343A43),
-    onSurfaceVariant = Color(0xFFA3AAB5),
-    surfaceContainerLowest = Color(0xFF262A31),
-    surfaceContainerLow = Color(0xFF30353D),
-    surfaceContainer = Color(0xFF343A43),
-    surfaceContainerHigh = Color(0xFF3D444E),
-    surfaceContainerHighest = Color(0xFF48505B),
-    outline = Color(0xFF737B87),
-    outlineVariant = Color(0xFF48505B),
-    error = Color(0xFFFF6B60),
-    onError = Color(0xFF3A0703),
-    errorContainer = Color(0xFF5C1510),
-    onErrorContainer = Color(0xFFFFDAD6)
-)
-
-/** Cheap linear blend — no ColorMatrix / no allocations beyond the result Color. */
-private fun mixColors(a: Color, b: Color, bWeight: Float): Color {
-    val t = bWeight.coerceIn(0f, 1f)
-    val u = 1f - t
-    return Color(
-        red = a.red * u + b.red * t,
-        green = a.green * u + b.green * t,
-        blue = a.blue * u + b.blue * t,
-        alpha = 1f
+/** Material colours (menus, dialogs, text fields) taken from the FCZ palette, so nothing looks foreign. */
+private fun schemeFrom(c: FczColors): ColorScheme {
+    val base = if (c.isDark) darkColorScheme() else lightColorScheme()
+    return base.copy(
+        primary = c.cyanText,
+        onPrimary = if (c.isDark) c.display else Color.White,
+        primaryContainer = c.segTrack,
+        onPrimaryContainer = c.ink,
+        secondary = c.lit,
+        onSecondary = c.onLit,
+        secondaryContainer = c.raised,
+        onSecondaryContainer = c.ink,
+        tertiary = c.cyanText,
+        background = c.bg,
+        onBackground = c.ink,
+        surface = c.card,
+        onSurface = c.ink,
+        surfaceVariant = c.segTrack,
+        onSurfaceVariant = c.muted,
+        surfaceContainerLowest = c.card,
+        surfaceContainerLow = c.card,
+        surfaceContainer = c.card,
+        surfaceContainerHigh = c.card,
+        surfaceContainerHighest = c.segTrack,
+        outline = c.keyBorder,
+        outlineVariant = c.cardBorder,
+        error = c.redText,
+        onError = if (c.isDark) c.display else Color.White
     )
 }
 
 @Composable
 fun FCZCasterTheme(
     themeMode: ThemeMode = ThemeMode.LIGHT,
-    accentColor: AccentColor = AccentColor.TEAL,
+    accentColor: AccentColor = AccentColor.OCEAN,
+    lightTint: LightTint = LightTint.ICE,
+    animations: Boolean = true,
     content: @Composable () -> Unit
 ) {
     val darkTheme = when (themeMode) {
@@ -113,13 +81,16 @@ fun FCZCasterTheme(
         ThemeMode.LIGHT -> false
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
     }
-    // Cheap color math only (no bitmaps/allocations beyond a handful of Color objects),
-    // remembered per accent+brightness so switching tabs never recomputes this.
-    val colorScheme = remember(accentColor, darkTheme) {
-        val palette = accentColor.palette()
-        if (darkTheme) buildDarkScheme(palette) else buildLightScheme(palette)
+    val colors = remember(accentColor, lightTint, darkTheme) { FczPalettes.of(lightTint, darkTheme, accentColor) }
+    val colorScheme = remember(colors) { schemeFrom(colors) }
+
+    // "Remove animations" in the phone's accessibility settings wins over the app switch.
+    val context = LocalContext.current
+    val motion = remember(animations) {
+        animations && Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) != 0f
     }
 
+    val ticker = rememberFczTicker()
     val view = LocalView.current
     if (!view.isInEditMode) {
         SideEffect {
@@ -129,6 +100,8 @@ fun FCZCasterTheme(
             val window = (view.context as Activity).window
             val insets = WindowCompat.getInsetsController(window, view)
             // Top bar uses the surface colour now, so status icons follow the theme.
+            // No white strip behind the phone's own buttons; pages fade out there instead.
+            window.isNavigationBarContrastEnforced = false
             insets.isAppearanceLightStatusBars = !darkTheme
             insets.isAppearanceLightNavigationBars = !darkTheme
         }
@@ -137,7 +110,8 @@ fun FCZCasterTheme(
     MaterialTheme(
         colorScheme = colorScheme,
         typography = FCZTypography,
-        shapes = FCZShapes,
-        content = content
-    )
+        shapes = FCZShapes
+    ) {
+        CompositionLocalProvider(LocalFcz provides colors, LocalFczMotion provides motion, LocalFczTicker provides ticker, content = content)
+    }
 }

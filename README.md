@@ -1,4 +1,4 @@
-# FCZCaster v2.0.2
+# FCZCaster v2.2.0
 
 Production-ready Android live broadcasting application for DJs, RJs, and radio hosts.
 
@@ -10,8 +10,8 @@ Production-ready Android live broadcasting application for DJs, RJs, and radio h
 - Music library with cover art, real track lengths, drag-to-reorder, playlists, Up next
 - Repeat one / repeat all / shuffle, seekable player
 - Guest calls (up to 5 browser guests) with per-guest mute and remove
-- Auto show recording (WAV / AAC), broadcast limiter, real-time meters
-- Light and Slate themes, compact layout for small phones
+- Auto show recording (MP3 / AAC / WAV), broadcast limiter, real-time meters
+- Ice blue, Sand, Lilac and Slate themes, 3D page turns and live sound graphics (can be switched off)
 
 ## Requirements
 
@@ -24,6 +24,7 @@ Production-ready Android live broadcasting application for DJs, RJs, and radio h
 On Windows, double-click one of these (they build the folder they are in):
 
 - `FCZ_Quick_Build_Install.bat` — debug build, installed on the connected phone
+- `FCZ_Screenshots.bat` — debug build, then photographs every page into `screenshots\` and logs crashes
 - `FCZ_Build_PlayStore_Release.bat` — signed bundle + APK (needs `keystore.properties`)
 
 Or from a terminal: `gradlew.bat assembleDebug`

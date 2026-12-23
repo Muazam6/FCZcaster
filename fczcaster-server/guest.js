@@ -185,17 +185,47 @@
     }
   }
 
+  /** A name needs at least one letter or number, in any language. The server checks this too. */
+  function typedName() {
+    const name = nameInput ? nameInput.value.trim().slice(0, 32) : "";
+    return /[\p{L}\p{N}]/u.test(name) ? name : "";
+  }
+
+  function refreshNameUi() {
+    const ok = !!typedName();
+    document.body.classList.toggle("noname", !ok);
+    if (ok && nameInput) {
+      nameInput.classList.remove("need");
+      nameInput.removeAttribute("aria-invalid");
+    }
+  }
+
+  function askForName() {
+    refreshNameUi();
+    setStatus("Enter your name to join", "error");
+    if (!nameInput) return;
+    nameInput.classList.remove("need");
+    void nameInput.offsetWidth; // restart the shake
+    nameInput.classList.add("need");
+    nameInput.setAttribute("aria-invalid", "true");
+    nameInput.focus();
+  }
+
   async function join() {
     if (!code) {
       setStatus("Invalid invite link", "error");
       return;
     }
+    const guestName = typedName();
+    if (!guestName) {
+      askForName();
+      return;
+    }
     joinBtn.disabled = true;
     setStatus("Connecting…", "wait");
     try {
-      const guestName = nameInput ? nameInput.value.trim().slice(0, 32) : "";
       try {
-        if (guestName) localStorage.setItem("fcz_guest_name", guestName);
+        localStorage.setItem("fcz_guest_name", guestName);
       } catch (e) {}
       if (nameInput) nameInput.disabled = true;
       const data = await api("join", { code: code, name: guestName });
@@ -447,6 +477,21 @@
   }
 
   joinBtn.addEventListener("click", join);
+  if (nameInput) {
+    nameInput.addEventListener("input", function () {
+      refreshNameUi();
+      if (code && !client && !joinBtn.disabled) {
+        if (typedName()) setStatus("Ready", "wait");
+        else setStatus("Enter your name to join", "wait");
+      }
+    });
+    nameInput.addEventListener("keydown", function (ev) {
+      if (ev.key === "Enter" && !joinBtn.disabled) {
+        ev.preventDefault();
+        join();
+      }
+    });
+  }
   if (muteBtn) {
     muteBtn.addEventListener("click", function (ev) {
       ev.preventDefault();
@@ -477,7 +522,8 @@
     setStatus("Invalid invite link", "error");
   } else {
     setMuteUi(false);
-    setStatus("Ready", "wait");
+    refreshNameUi();
+    setStatus(typedName() ? "Ready" : "Enter your name to join", "wait");
   }
 
   // Closing the tab frees the slot at once instead of after the stale timeout.

@@ -541,7 +541,7 @@ class MainViewModel @Inject constructor(
     }
 
     /** Save the draft into the active profile (renaming it) and make it the live config. */
-    fun saveServerProfile(name: String, guestCallApiBaseUrl: String) {
+    fun saveServerProfile(name: String, guestCallApiBaseUrl: String, onSaved: (String) -> Unit = {}) {
         viewModelScope.launch {
             val cur = settingsRepository.settings.first()
             val draft = _streamConfigDraft.value.sanitized()
@@ -562,7 +562,9 @@ class MainViewModel @Inject constructor(
                 )
             )
             _streamConfigDraft.value = profile.applyTo(_streamConfigDraft.value)
-            _credentialsSavedMessage.value = "Saved “${profile.name}”"
+            _credentialsSavedMessage.value = null
+            _connectionTestMessage.value = null
+            onSaved(profile.name)
         }
     }
 

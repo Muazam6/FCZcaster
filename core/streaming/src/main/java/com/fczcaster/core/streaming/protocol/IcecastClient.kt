@@ -70,7 +70,7 @@ class IcecastClient(
                     append("SOURCE $mount HTTP/1.0\r\n")
                 }
                 append("Authorization: Basic $auth\r\n")
-                append("User-Agent: FCZCaster/2.0.2\r\n")
+                append("User-Agent: FCZCaster/2.2.0\r\n")
                 append("Content-Type: ${encoder.mimeType}\r\n")
                 append("Ice-Public: 0\r\n")
                 append("Ice-Name: ${headerSafe(c.streamName)}\r\n")

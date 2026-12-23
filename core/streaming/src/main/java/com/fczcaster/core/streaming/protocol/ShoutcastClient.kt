@@ -30,20 +30,12 @@ class ShoutcastClient(
     @Volatile private var socket: Socket? = null
     @Volatile private var output: OutputStream? = null
     @Volatile private var bytesSent: Long = 0
-    private var connectedPort: Int = 0
+    @Volatile private var connectedPort: Int = 0
 
     override fun connect(config: StreamConfig): Result<Unit> = runCatching {
         disconnect()
         val sanitized = config.sanitized()
-        val login = buildSourcePassword(
-            password = sanitized.password,
-            streamId = sanitized.shoutcastStreamId,
-            // The Shoutcast form only shows "DJ name". The hidden Icecast username defaults to
-            // "source", which used to win and turned a plain password into "source:password".
-            username = sanitized.shoutcastDjName.ifBlank {
-                sanitized.username.takeUnless { it.equals("source", ignoreCase = true) }.orEmpty()
-            }
-        )
+        val login = loginFor(sanitized)
         require(login.isNotBlank()) { "Password is empty" }
 
         // Many hosts give the public/listener port; source is often +1.
@@ -166,6 +158,8 @@ class ShoutcastClient(
 
     override fun bytesSent(): Long = bytesSent
 
+    override fun port(): Int = connectedPort
+
     override fun disconnect() {
         try {
             output?.flush()
@@ -230,6 +224,17 @@ class ShoutcastClient(
 
     companion object {
         private const val TAG = "ShoutcastClient"
+
+        /** The exact login the audio connection uses. Song titles must use the same one. */
+        fun loginFor(c: StreamConfig): String = buildSourcePassword(
+            password = c.password,
+            streamId = c.shoutcastStreamId,
+            // The Shoutcast form only shows "DJ name". The hidden Icecast username defaults to
+            // "source", which used to win and turned a plain password into "source:password".
+            username = c.shoutcastDjName.ifBlank {
+                c.username.takeUnless { it.equals("source", ignoreCase = true) }.orEmpty()
+            }
+        )
 
         /**
          * MediaCast / SAM Broadcaster style:

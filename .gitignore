@@ -37,3 +37,6 @@ guest-call-*.log
 # Local build logs
 build_log.txt
 release_build_log.txt
+screenshots/
+play_store/tablet_7inch/
+play_store/tablet_10inch/

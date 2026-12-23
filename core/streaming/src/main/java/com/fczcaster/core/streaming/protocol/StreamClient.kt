@@ -8,6 +8,9 @@ interface StreamClient {
     fun flush()
     fun isConnected(): Boolean
     fun bytesSent(): Long
+
+    /** Port the audio really goes to; 0 while not connected. SHOUTcast may use the typed port + 1. */
+    fun port(): Int = 0
     fun disconnect()
 
     /**

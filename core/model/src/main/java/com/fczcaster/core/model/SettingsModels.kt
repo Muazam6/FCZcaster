@@ -6,6 +6,13 @@ enum class ThemeMode {
     SYSTEM
 }
 
+/** Tint used by the light theme. Never pure white: each one is a soft colour wash. (Dark = Slate.) */
+enum class LightTint {
+    ICE,
+    SAND,
+    LILAC
+}
+
 /** Selectable accent color palettes — lets users personalize the app beyond the default teal. */
 enum class AccentColor {
     TEAL,
@@ -18,7 +25,7 @@ enum class AccentColor {
 
 data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.LIGHT,
-    val accentColor: AccentColor = AccentColor.TEAL,
+    val accentColor: AccentColor = AccentColor.OCEAN,
     val streamConfig: StreamConfig = StreamConfig(),
     val micSettings: MicSettings = MicSettings(),
     val musicSettings: MusicPlayerSettings = MusicPlayerSettings(),
@@ -33,7 +40,11 @@ data class AppSettings(
     /** RJ / DJ name shown on the Studio display (set in Setup). */
     val presenterName: String = "",
     /** Absolute path of the presenter photo copied into app storage ("" = none). */
-    val presenterPhotoPath: String = ""
+    val presenterPhotoPath: String = "",
+    /** Colour of the light theme (Setup › Appearance). */
+    val lightTint: LightTint = LightTint.ICE,
+    /** Page turns, springs and the moving sound graphics. Off = calm, saves battery. */
+    val animations: Boolean = true
 )
 
 /**

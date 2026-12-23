@@ -35,6 +35,8 @@ object PreferencesKeys {
 
     val THEME_MODE = stringPreferencesKey("theme_mode")
     val ACCENT_COLOR = stringPreferencesKey("accent_color")
+    val LIGHT_TINT = stringPreferencesKey("light_tint")
+    val ANIMATIONS = booleanPreferencesKey("animations")
 
     val MIC_ENABLED = booleanPreferencesKey("mic_enabled")
     val MIC_PUSH_TO_TALK = booleanPreferencesKey("mic_push_to_talk")
